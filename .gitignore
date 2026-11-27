@@ -1,0 +1,20 @@
+# Research data and working documents share this folder with the application.
+# Only the source tree, tests and build scripts belong in the public repository.
+/*
+!/.gitignore
+!/README.md
+!/app/
+!/scripts/
+!/tests/
+
+.DS_Store
+._*
+__pycache__/
+*.pyc
+.env
+.env.*
+*.parkmit
+*.permitkit
+*.p12
+*.p8
+*.pem

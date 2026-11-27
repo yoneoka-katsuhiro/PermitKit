@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>jp.parkmit.desktop</string>
+<key>CFBundleName</key><string>PermitKit</string><key>CFBundleDisplayName</key><string>PermitKit</string>
+<key>CFBundleExecutable</key><string>PermitKit</string><key>CFBundleIconFile</key><string>PermitKit.icns</string>
+<key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>6</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string><key>CFBundleDevelopmentRegion</key><string>ja</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string><key>NSHighResolutionCapable</key><true/>
+<key>NSAppleEventsUsageDescription</key><string>編集済みの申請書から別紙をPDFに変換するため、Microsoft Wordを使用します。</string>
+<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>PermitKit Project</string><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Owner</string><key>LSItemContentTypes</key><array><string>jp.parkmit.project</string></array></dict></array>
+<key>UTExportedTypeDeclarations</key><array><dict><key>UTTypeIdentifier</key><string>jp.parkmit.project</string><key>UTTypeDescription</key><string>PermitKit Project</string><key>UTTypeConformsTo</key><array><string>public.json</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>permitkit</string><string>parkmit</string></array></dict></dict></array>
+</dict></plist>
+
