@@ -5,6 +5,9 @@ import WebKit
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate,
   WKNavigationDelegate, WKScriptMessageHandlerWithReply
 {
+  let isMCP = CommandLine.arguments.dropFirst().contains("--mcp")
+  var mcpServer: MCPServer?
+  var automation: MCPAutomation?
   var window: NSWindow!
   var web: WKWebView!
   var workspace: Workspace!
@@ -37,8 +40,22 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     do {
       workspace = try Workspace(
         support: library, resources: resources, candidates: candidates,
-        defaultProjectParent: defaultProjectParent)
+        defaultProjectParent: defaultProjectParent, recoverHistory: !isMCP)
+      if isMCP {
+        func directory(_ key: String, fallback: URL) throws -> URL {
+          guard let path = ProcessInfo.processInfo.environment[key] else { return fallback }
+          guard path.hasPrefix("/") else { throw Failure("\(key) には絶対パスを指定してください。") }
+          return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        let output = try directory("PERMITKIT_OUTPUT_DIR", fallback:
+          workspace.projectParent(for: nil).appendingPathComponent("AI作成"))
+        let photos = try directory("PERMITKIT_PHOTO_DIR", fallback:
+          fm.urls(for: .picturesDirectory, in: .userDomainMask)[0].appendingPathComponent("PermitKit"))
+        automation = MCPAutomation(workspace: workspace, outputRoot: output, photoRoot: photos)
+        mcpServer = try MCPServer(handler: handleMCP)
+      }
     } catch {
+      if isMCP { exitMCP(error.localizedDescription) }
       #if PARKMIT_QA
         print(error)
         exit(1)
@@ -62,8 +79,17 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     window.minSize = NSSize(width: 810, height: 565)
     window.center()
     window.delegate = self
-    chrome = WorkspaceChrome(window: window, web: web) { [weak self] action in self?.command(action)
+    if isMCP {
+      window.contentView = web
+      window.isExcludedFromWindowsMenu = true
+      let ui = resources.appendingPathComponent("ui")
+      web.loadFileURL(ui.appendingPathComponent("index.html"), allowingReadAccessTo: ui)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+        if let self, !self.ready { self.exitMCP("MCP用の書類出力機能を起動できませんでした。") }
+      }
+      return
     }
+    chrome = WorkspaceChrome(window: window, web: web) { [weak self] action in self?.command(action) }
     window.setContentSize(NSSize(width: 1160, height: 740))
     window.center()
     #if !PARKMIT_QA
@@ -88,8 +114,49 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
       NSApp.activate(ignoringOtherApps: true)
     #endif
   }
+  private func exitMCP(_ message: String) -> Never {
+    FileHandle.standardError.write(Data(("PermitKit: " + message + "\n").utf8))
+    exit(1)
+  }
+
+  private func handleMCP(_ name: String, _ arguments: Object,
+    completion: @escaping (Result<Object, Error>) -> Void) {
+    guard let automation else { completion(.failure(Failure("MCPモードを起動してください。"))); return }
+    queue.async {
+      do {
+        if let result = try automation.begin(name, arguments: arguments) {
+          automation.finish()
+          completion(.success(result))
+          return
+        }
+      } catch {
+        automation.finish()
+        completion(.failure(error))
+        return
+      }
+      DispatchQueue.main.async {
+        self.web.callAsyncJavaScript("return await window.permitkitMCP(name, args)",
+          arguments: ["name": name, "args": arguments], in: nil, in: .page) { reply in
+            self.queue.async {
+              automation.finish()
+              switch reply {
+              case .success(let value):
+                if let result = value as? Object { completion(.success(result)) }
+                else { completion(.failure(Failure("MCPツールの結果を読み取れません。"))) }
+              case .failure(let error):
+                // WebKit puts a rejected Promise's message in the JavaScript error details.
+                let details = (error as NSError).userInfo
+                let message = details["WKJavaScriptExceptionMessage"] as? String
+                  ?? details["WKJavaScriptAsyncFunctionRejectionReason"] as? String
+                completion(.failure(Failure(message ?? error.localizedDescription)))
+              }
+            }
+        }
+      }
+    }
+  }
   func application(_ sender: NSApplication, open urls: [URL]) {
-    guard let url = urls.first(where: { ProjectDocument.extensions.contains($0.pathExtension.lowercased()) }) else { return }
+    guard !isMCP, let url = urls.first(where: { ProjectDocument.extensions.contains($0.pathExtension.lowercased()) }) else { return }
     pendingFile = url
     if ready { command("openPending") }
   }
@@ -187,6 +254,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     item(edit, "検索", "find", "f")
     let help = submenu("Help")
     item(help, "PermitKitの使い方", "help", "?")
+    item(help, "AIとの接続設定…", "mcpSettings")
     item(help, "資料の出典とライセンス", "sources")
     NSApp.mainMenu = bar
   }
@@ -194,6 +262,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     directory: Bool = false, types: [UTType] = [], multiple: Bool = false,
     initialFolder: URL? = nil, message: String
   ) -> [URL] {
+    if isMCP { return [] }
     #if PARKMIT_QA
       return []
     #else
@@ -227,8 +296,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
       return
     }
     #if PARKMIT_QA
-      print("WebKit navigation", url.lastPathComponent)
-      fflush(stdout)
+      if !isMCP { print("WebKit navigation", url.lastPathComponent); fflush(stdout) }
     #endif
     if url.isFileURL
       && url.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(
@@ -237,13 +305,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     {
       decisionHandler(.allow)
     } else {
-      if action.navigationType == .linkActivated && url.scheme == "https" {
+      if !isMCP && action.navigationType == .linkActivated && url.scheme == "https" {
         NSWorkspace.shared.open(url)
       }
       decisionHandler(.cancel)
     }
   }
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    if isMCP { return }
     #if PARKMIT_QA
       print("WebKit content loaded")
       fflush(stdout)
@@ -273,6 +342,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     #endif
   }
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    if isMCP { exitMCP("書類作成プロセスが終了しました。接続を開き直して同じrequestIdで再試行できます。") }
     ready = false
     pendingFile = workspace.manifest
     webView.reload()
@@ -289,6 +359,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
       return
     }
     let p = body["payload"] as? Object ?? [:]
+    if isMCP {
+      if name == "startupFailure" { exitMCP(p["message"] as? String ?? "初期化に失敗しました。") }
+      let allowed = ["init", "ready", "map", "classify", "species", "fernDistribution", "nearbyFernMeshes",
+        "mcpExport", "mcpPeople", "mcpBoundary", "mcpPhoto", "image", "template", "speciesWorkbook", "terrainTile"]
+      guard allowed.contains(name) else { replyHandler(nil, "MCPから実行できない操作です。"); return }
+    }
     do {
       var target: URL?
       switch name {
@@ -384,6 +460,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         }
         return
       case "ready":
+        if isMCP && !ready { mcpServer?.start() }
         ready = true
         replyHandler(pendingFile != nil, nil)
         return
@@ -564,6 +641,18 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
   func work(_ name: String, _ p: Object, _ url: URL?) throws -> Any {
     let w = workspace!
     switch name {
+    case "mcpExecutable" where !isMCP:
+      return Bundle.main.executableURL?.path ?? ""
+    case "mcpPhoto" where isMCP:
+      return try automation!.photo(path: p["path"] as? String ?? "", inspect: p["inspect"] as? Bool == true)
+    case "mcpPeople" where isMCP:
+      return try automation!.people(p["project"] as? String ?? "")
+    case "mcpBoundary" where isMCP:
+      return try automation!.boundary(project: p["project"] as? String ?? "", site: p["site"] as? String ?? "")
+    case "mcpExport" where isMCP:
+      return try automation!.publish(p)
+    case "init" where isMCP:
+      return ["catalog": try w.requireData().catalog(), "history": [], "mcp": true] as Object
     case "init", "chooseData":
       if let u = url { try w.changeData(u) }
       return [
@@ -638,7 +727,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     #if PARKMIT_QA
       app.setActivationPolicy(.prohibited)
     #else
-      app.setActivationPolicy(.regular)
+      app.setActivationPolicy(delegate.isMCP ? .prohibited : .regular)
     #endif
     withExtendedLifetime(delegate) { app.run() }
   }

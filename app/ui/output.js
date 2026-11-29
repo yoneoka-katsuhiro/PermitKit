@@ -420,6 +420,37 @@ function renderMail(c, last) {
     )
   }
 }
+async function buildExportFiles(plan, onProgress) {
+  const files = [],
+    manifest = []
+  const plateCache = new Map(),
+    overviewSites = new Set()
+  const getPlate = (site, kind) => {
+    const key = site.id + '|' + kind
+    if (!plateCache.has(key))
+      plateCache.set(
+        key,
+        plate(site, kind).then((map) => {
+          if (map.overview) overviewSites.add(site.name)
+          return map
+        }),
+      )
+    return plateCache.get(key)
+  }
+  for (const [i, d] of plan.entries()) {
+    const prefix = d.file.slice(0, -5)
+    for (const [name, make] of [
+      [d.file, () => buildWord(d, getPlate)],
+      [prefix + '_別添_種リスト.xlsx', () => buildSpeciesExcel(d)],
+      [prefix + '_別添_調査資料.pptx', () => buildSiteSlides(d, getPlate)],
+    ]) {
+      if (onProgress) onProgress(i + 1 + ' / ' + plan.length + '　' + name)
+      files.push({ name, data: await make() })
+      manifest.push({ office: d.office, kind: d.kind, file: name })
+    }
+  }
+  return { files, manifest, overviewSites: [...overviewSites] }
+}
 let exporting = false
 async function exportAll() {
   if (exporting) return
@@ -458,38 +489,13 @@ async function exportAll() {
     const dialog = modal('申請書と別添資料を出力', [progress], [])
     dialog.querySelector('.modalhead button').hidden = true
     dialog.oncancel = (e) => e.preventDefault()
-    const files = [],
-      manifest = []
-    const plateCache = new Map(),
-      overviewSites = new Set()
-    const getPlate = (site, kind) => {
-      const key = site.id + '|' + kind
-      if (!plateCache.has(key))
-        plateCache.set(
-          key,
-          plate(site, kind).then((map) => {
-            if (map.overview) overviewSites.add(site.name)
-            return map
-          }),
-        )
-      return plateCache.get(key)
-    }
-    for (const [i, d] of plan.entries()) {
-      const prefix = d.file.slice(0, -5)
-      for (const [name, make] of [
-        [d.file, () => buildWord(d, getPlate)],
-        [prefix + '_別添_種リスト.xlsx', () => buildSpeciesExcel(d)],
-        [prefix + '_別添_調査資料.pptx', () => buildSiteSlides(d, getPlate)],
-      ]) {
-        progress.textContent = i + 1 + ' / ' + plan.length + '　' + name
-        files.push({ name, data: await make() })
-        manifest.push({ office: d.office, kind: d.kind, file: name })
-      }
-    }
+    const { files, manifest, overviewSites } = await buildExportFiles(plan, (label) => {
+      progress.textContent = label
+    })
     if (state !== fingerprint())
       throw Error('出力中に調査内容が変わりました。もう一度出力してください。')
     const batch = await api('export', { files })
-    P.lastExport = { batch, signature: state, files: manifest, overviewSites: [...overviewSites] }
+    P.lastExport = { batch, signature: state, files: manifest, overviewSites }
     scheduleSave()
     await flush()
     closeModal()

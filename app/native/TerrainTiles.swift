@@ -103,7 +103,9 @@ actor TerrainTiles {
       let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       return TerrainTiles(
         directory: base.appendingPathComponent("Parkmit/GSI-standard"),
-        offlineDirectory: support.appendingPathComponent("Parkmit/OfflineMaps/GSI-standard"))
+        offlineDirectory: support.appendingPathComponent("Parkmit/OfflineMaps/GSI-standard"),
+        networkEnabled: !(CommandLine.arguments.contains("--mcp")
+          && ProcessInfo.processInfo.environment["PERMITKIT_OFFLINE"] == "1"))
     #endif
   }
 

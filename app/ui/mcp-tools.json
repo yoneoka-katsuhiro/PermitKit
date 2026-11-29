@@ -1,0 +1,94 @@
+{
+  "definitions": {
+    "text": {"type":"string","maxLength":4000},
+    "name": {"type":"string","minLength":1,"maxLength":200},
+    "point": {"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}},
+    "person": {
+      "type":"object","additionalProperties":false,
+      "properties":{
+        "name":{"$ref":"#/$defs/name"}, "org":{"$ref":"#/$defs/text"}, "address":{"$ref":"#/$defs/text"},
+        "phone":{"$ref":"#/$defs/text"}, "email":{"$ref":"#/$defs/text"}
+      }
+    },
+    "photo":{
+      "type":"object","additionalProperties":false,"required":["path"],
+      "properties":{
+        "path":{"type":"string","minLength":1,"maxLength":4096,"description":"利用者が指定した実際の写真。PERMITKIT_PHOTO_DIR（既定 ~/Pictures/PermitKit）内のファイル。相対パス可。"},
+        "caption":{"$ref":"#/$defs/text"}
+      }
+    },
+    "info":{
+      "type":"object","additionalProperties":false,
+      "properties":{
+        "start":{"type":"string","description":"調査開始日 YYYY-MM-DD"},"end":{"type":"string","description":"調査終了日 YYYY-MM-DD"},
+        "fileDate":{"type":"string","description":"申請書の作成日 YYYY-MM-DD。省略時はMacの当日。"},
+        "purpose":{"$ref":"#/$defs/text"},"place":{"$ref":"#/$defs/text"},"habitat":{"$ref":"#/$defs/text"},
+        "method":{"$ref":"#/$defs/text"},"quantity":{"$ref":"#/$defs/text"},"related":{"$ref":"#/$defs/text"},
+        "qualification":{"type":"string","enum":["staff","student","researcher"],"description":"国有林での申請者資格。学校において植物を研究する職員、大学で植物学を修習する学生、植物学を専門に研究する者の順。"},
+        "impact":{"$ref":"#/$defs/text"},"selection":{"$ref":"#/$defs/text"},"research":{"$ref":"#/$defs/text"},
+        "knowledge":{"$ref":"#/$defs/text"},"disposal":{"$ref":"#/$defs/text"},"publication":{"$ref":"#/$defs/text"},
+        "otherPermits":{"$ref":"#/$defs/text"},"owner":{"$ref":"#/$defs/text"},"previous":{"$ref":"#/$defs/text"}
+      }
+    },
+    "site":{
+      "type":"object","additionalProperties":false,
+      "properties":{
+        "name":{"$ref":"#/$defs/name"},"park":{"$ref":"#/$defs/name"},
+        "reuseBoundaryFrom":{"type":"object","additionalProperties":false,"required":["project","site"],"description":"前回と同じ範囲で調査すると依頼者が指定した場合に、以前の調査名またはUUIDと地点名を指定。pointsおよびboundaryModeとの併用は不可。","properties":{"project":{"$ref":"#/$defs/name"},"site":{"$ref":"#/$defs/name"}}},
+        "points":{"type":"array","maxItems":512,"items":{"$ref":"#/$defs/point"},"description":"利用者が指定した範囲のピン [経度,緯度]。地名から推測しない。"},
+        "boundaryMode":{"type":"string","enum":["perimeter","ordered"],"description":"既定は外周を結ぶ。orderedはピンの順に境界を結ぶ。"},
+        "parkOffice":{"$ref":"#/$defs/name"},"notes":{"$ref":"#/$defs/text"},"subcompartment":{"$ref":"#/$defs/text"},
+        "kinds":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"string","enum":["protection","special","forest"]},"description":"利用者がこの地点で採取する区分を限定した場合のみ指定。省略時は交差したすべての対象区分。"},
+        "photos":{"type":"array","maxItems":20,"items":{"$ref":"#/$defs/photo"}}
+      }
+    },
+    "species":{
+      "type":"object","additionalProperties":false,"required":["name"],
+      "properties":{
+        "name":{"$ref":"#/$defs/name"},"sci":{"$ref":"#/$defs/text"},"note":{"$ref":"#/$defs/text"},
+        "sites":{"type":"array","minItems":1,"maxItems":50,"items":{"$ref":"#/$defs/name"},"description":"この種を採取する地点名を限定する場合に指定。"},
+        "confirmedDesignations":{"type":"array","maxItems":35,"description":"地域限定指定などを原典・窓口で確認した場合だけ指定。","items":{"type":"object","additionalProperties":false,"required":["park","designated"],"properties":{"park":{"$ref":"#/$defs/name"},"designated":{"type":"boolean"}}}}
+      }
+    },
+    "recipient":{
+      "type":"object","additionalProperties":false,"required":["office"],
+      "properties":{"office":{"$ref":"#/$defs/name"},"addressee":{"$ref":"#/$defs/name"},"name":{"$ref":"#/$defs/name"},"email":{"$ref":"#/$defs/text"},"person":{"$ref":"#/$defs/name"}}
+    },
+    "plan":{
+      "type":"object","additionalProperties":false,
+      "properties":{
+        "reusePeopleFrom":{"type":"string","minLength":1,"maxLength":200,"description":"依頼者が人物情報の再利用を指定した過去の調査名（完全一致）またはプロジェクトUUID。申請者・担当者・採取者の既定値に使用。"},
+        "title":{"$ref":"#/$defs/name"},"info":{"$ref":"#/$defs/info"},
+        "parks":{"type":"array","maxItems":35,"items":{"$ref":"#/$defs/name"},"description":"公園ID（例 NP035）または正式名称。省略時は調査範囲と公園区域の重なりから照合。"},
+        "sites":{"type":"array","maxItems":50,"items":{"$ref":"#/$defs/site"}},
+        "species":{"type":"array","maxItems":2000,"items":{"$ref":"#/$defs/species"},"description":"実際に採取を予定している種。検索結果のみで対象種にしない。"},
+        "collectors":{"type":"array","maxItems":100,"items":{"$ref":"#/$defs/person"}},
+        "applicant":{"$ref":"#/$defs/person"},"contact":{"$ref":"#/$defs/person"},
+        "samePerson":{"type":"boolean","description":"申請名義人と担当者が同じ場合はtrue。別人ならcontactに担当者を指定。"},
+        "recipients":{"type":"array","maxItems":100,"items":{"$ref":"#/$defs/recipient"}},
+        "equipmentPhotos":{"type":"array","maxItems":20,"items":{"$ref":"#/$defs/photo"}}
+      }
+    }
+  },
+  "tools":[
+    {
+      "name":"search_catalog","description":"実データから国立公園、行政の窓口、公園別指定植物、または公園から100 km以内に標本記録のあるシダ植物を検索。近隣の標本は候補であり生育や採取予定の確証ではない。parkは公園IDまたは正式名。officesは担当区域も検索できる。",
+      "annotations":{"readOnlyHint":true,"openWorldHint":false},
+      "inputSchema":{"type":"object","additionalProperties":false,"required":["kind"],"properties":{
+        "kind":{"type":"string","enum":["parks","offices","species","nearby_ferns"]},
+        "park":{"type":"string","maxLength":200},"query":{"type":"string","maxLength":200},
+        "offset":{"type":"integer","minimum":0,"maximum":10000},"limit":{"type":"integer","minimum":1,"maximum":100}
+      }}
+    },
+    {
+      "name":"prepare_application","description":"依頼者の調査計画を構造化して渡す。記述の整文には依頼者の事実を使い、数量・日程・資格・現地状況・採取範囲・人名を創作しない。部分入力で照合し、不足情報や候補を一度に返す。プロジェクトや書類は保存しない。readyなら同じplanをexport_applicationに渡せる。",
+      "annotations":{"readOnlyHint":true,"openWorldHint":false},
+      "inputSchema":{"type":"object","additionalProperties":false,"required":["plan"],"properties":{"plan":{"$ref":"#/$defs/plan"}}}
+    },
+    {
+      "name":"export_application","description":"計画を再照合し、申請書Word・種リストExcel・地図と写真のPowerPoint・編集用プロジェクトの保存場所と送付メール案を返す。不足があれば書き出さず照合結果を返す。同じ書出しの再試行には同じrequestId（UUID）を使う。",
+      "annotations":{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":true},
+      "inputSchema":{"type":"object","additionalProperties":false,"required":["plan"],"properties":{"plan":{"$ref":"#/$defs/plan"},"requestId":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"}}}
+    }
+  ]
+}

@@ -38,4 +38,5 @@ for phase in prepare restart; do
     "$bundle/Contents/MacOS/PermitKit"
 done
 python3 tests/offline_maps.py verify "$PARKMIT_TEST_HOME"
+python3 tests/mcp_workflow.py "$bundle/Contents/MacOS/PermitKit"
 

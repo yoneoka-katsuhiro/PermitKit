@@ -28,7 +28,8 @@ final class Workspace {
   private let defaultProjectParent: URL
   private var preferredProjectParent: URL?
 
-  init(support: URL, resources: URL, candidates: [URL], defaultProjectParent: URL? = nil) throws {
+  init(support: URL, resources: URL, candidates: [URL], defaultProjectParent: URL? = nil,
+    recoverHistory: Bool = true) throws {
     self.support = support
     self.resources = resources
     if let defaultProjectParent {
@@ -43,7 +44,7 @@ final class Workspace {
       try fm.createDirectory(
         at: support.appendingPathComponent(name), withIntermediateDirectories: true)
     }
-    recoverTrashHistory()
+    if recoverHistory { recoverTrashHistory() }
     let config =
       (try? dict(Data(contentsOf: support.appendingPathComponent("preferences.json")))) ?? [:]
     if let path = config["projectParent"] as? String, path.hasPrefix("/") {
@@ -187,14 +188,15 @@ final class Workspace {
     guard !fm.fileExists(atPath: folder.path) else { throw Failure("同名のフォルダがあります。別の調査名を指定してください。") }
     try fm.createDirectory(at: stage, withIntermediateDirectories: false)
     defer { try? fm.removeItem(at: stage) }
-    try fm.createDirectory(
-      at: stage.appendingPathComponent("写真"), withIntermediateDirectories: false)
-    try copyImages(for: project, to: stage)
-    try jsonData(project).write(
-      to: stage.appendingPathComponent(ProjectDocument.filename), options: .atomic)
-    try Data((project["id"] as! String).utf8).write(to: stage.appendingPathComponent(".parkmit-project"))
+    try writeNewProject(project, in: stage)
     try fm.moveItem(at: stage, to: folder)
     return try open(folder.appendingPathComponent(ProjectDocument.filename))
+  }
+  func writeNewProject(_ project: Object, in folder: URL) throws {
+    try validate(project)
+    try copyImages(for: project, to: folder)
+    try jsonData(project).write(to: folder.appendingPathComponent(ProjectDocument.filename), options: .atomic)
+    try Data((project["id"] as! String).utf8).write(to: folder.appendingPathComponent(".parkmit-project"))
   }
   func open(_ url: URL, expectedID: String? = nil) throws -> Object {
     let file = url.hasDirectoryPath ? ProjectDocument.file(in: url) : url
@@ -479,7 +481,7 @@ final class Workspace {
       }
     }
   }
-  func addImage(_ bytes: Data, name: String) throws -> Object {
+  func addImage(_ bytes: Data, name: String, store: Bool = true) throws -> Object {
     guard let src = CGImageSourceCreateWithData(bytes as CFData, nil),
       let image = CGImageSourceCreateThumbnailAtIndex(
         src, 0,
@@ -498,7 +500,7 @@ final class Workspace {
     guard CGImageDestinationFinalize(dest) else { throw Failure("写真を変換できません。") }
     let jpg = data as Data
     let key = hash(jpg) + ".jpg"
-    try jpg.write(to: support.appendingPathComponent("Images/" + key), options: .atomic)
+    if store { try jpg.write(to: support.appendingPathComponent("Images/" + key), options: .atomic) }
     return ["key": key, "caption": (name as NSString).deletingPathExtension]
   }
   func image(_ key: String) throws -> String {
@@ -514,9 +516,9 @@ final class Workspace {
     }
     throw Failure("写真が見つかりません。")
   }
-  func export(_ files: [Object]) throws -> String {
+  func export(_ files: [Object], in projectFolder: URL? = nil) throws -> String {
     guard !files.isEmpty else { throw Failure("出力する申請書を選んでください。") }
-    let root = try current().appendingPathComponent("申請書")
+    let root = try (projectFolder ?? current()).appendingPathComponent("申請書")
     try fm.createDirectory(at: root, withIntermediateDirectories: true)
     let stage = root.appendingPathComponent(".writing-" + UUID().uuidString)
     try fm.createDirectory(at: stage, withIntermediateDirectories: false)

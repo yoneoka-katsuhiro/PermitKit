@@ -158,6 +158,21 @@ window.parkmitCommand = async (name) => {
       }
       case 'help':
         return help()
+      case 'mcpSettings': {
+        const command = await api('mcpExecutable')
+        const config = { mcpServers: { permitkit: { command, args: ['--mcp'] } } }
+        const json = JSON.stringify(config, null, 2)
+        const shellPath = "'" + command.replaceAll("'", "'\\''") + "'"
+        const codex = 'codex mcp add permitkit -- ' + shellPath + ' --mcp'
+        const example = 'この調査計画をPermitKitで申請資料にしてください。公園と林班を照合して、足りない情報はまとめて聞いてください。最後にWord・Excel・PowerPointと提出先ごとのメール案をください。'
+        return modal('AIとの接続設定', [
+          hint('利用するAIアプリのローカルMCPサーバー設定に登録します。'),
+          field('MCPサーバー設定（JSON）', h('textarea', { readOnly: true, rows: 7, value: json })),
+          row(btn('設定をコピー', () => copy(json)), btn('Codex用の登録コマンドをコピー', () => copy(codex))),
+          field('AIへの依頼例', h('textarea', { readOnly: true, rows: 3, value: example })),
+          btn('依頼例をコピー', () => copy(example)),
+        ], [btn('閉じる', closeModal, 'primary')])
+      }
       case 'sources':
         return sources()
     }
@@ -169,11 +184,12 @@ async function launch() {
   const result = await api('init')
   catalog = result.catalog
   historyList = result.history
-  render()
+  if (!result.mcp) render()
   const pending = await api('ready')
   if (pending) await openProject('openPending')
 }
 launch().catch((e) => {
+  api('startupFailure', { message: e.message || String(e) }).catch(() => {})
   document.querySelector('#page').replaceChildren(
     warning('初期化できませんでした。' + (e.message || String(e))),
     btn('再読み込み', () => location.reload()),
