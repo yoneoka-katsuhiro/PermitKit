@@ -42,9 +42,9 @@ try {
   assert(name.value.includes('年度_XXX国立公園_') && !P, 'Enter accepts generic project example')
   name.value = '2026年度_試験調査'
   enter(name)
-  await until(() => P?.title === '2026年度_試験調査', 'create')
-  const purposeInput = document.querySelector('textarea')
-  enter(purposeInput)
+  const purposeInput = () => document.querySelector('#page textarea[data-next-description]')
+  await until(() => P?.title === '2026年度_試験調査' && route === 'overview' && purposeInput(), 'created project overview')
+  enter(purposeInput())
   assert(
     P.info.purpose.startsWith('XXX国立公園における'),
     'example inserted and saved',

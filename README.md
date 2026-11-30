@@ -4,11 +4,11 @@ PermitKitは、国立公園や国有林で植物を採取するための許可�
 
 ## インストール
 
-macOS 14以降のMac（Appleシリコン、Intel）で使えます。ZIPファイルを展開し、`PermitKit.app` を「アプリケーション」フォルダに移してください。全国35公園の区域図と、公園内および周辺約1 kmの国有林の林班図を同梱しています。[Mac版をダウンロード](https://github.com/yoneoka-katsuhiro/PermitKit/releases/latest/download/PermitKit-macOS.zip) · [公園データのみダウンロード](https://github.com/yoneoka-katsuhiro/PermitKit/releases/latest/download/PermitKit-ParkData.zip)
+**配布版はv0.1.2（ビルド9）です。** macOS 14以降のMac（Appleシリコン、Intel）で使えます。[Mac版v0.1.2をダウンロード](https://github.com/yoneoka-katsuhiro/PermitKit/releases/download/v0.1.2/PermitKit-macOS.zip) · [リリースノート](https://github.com/yoneoka-katsuhiro/PermitKit/releases/tag/v0.1.2)
+
+ZIPファイルを展開し、`PermitKit.app` を「アプリケーション」フォルダに移してください。全国35公園の区域図と、公園内および周辺約1 kmの国有林の林班図がアプリに入っています。[公園データのみダウンロード](https://github.com/yoneoka-katsuhiro/PermitKit/releases/download/v0.1.2/PermitKit-ParkData.zip)
 
 配布版はアドホック署名を使用しており、Appleの公証は受けていません。初めて開くときにmacOSの警告が表示された場合は、Appleの案内をご覧ください。[Macでアプリを安全に開く](https://support.apple.com/ja-jp/102445)
-
-このページの操作例と画面は開発版0.1.2のものです。[配布版0.1.1の使い方](https://github.com/yoneoka-katsuhiro/PermitKit/blob/v0.1.1/README.md)
 
 ## 調査を始める
 
@@ -140,7 +140,7 @@ macOS 14以降のMac（Appleシリコン、Intel）で使えます。ZIPファ�
 
 ## ソースからビルドする
 
-開発版は0.1.2（ビルド9）です。Xcode Command Line Toolsを用意し、リリースに添付された `PermitKit-ParkData.zip` を `dist/` に置いて、次のコマンドを実行します。
+Xcode Command Line Toolsを用意し、リリースに添付された `PermitKit-ParkData.zip` を `dist/` に置いて、次のコマンドを実行します。
 
 ```sh
 bash scripts/build.sh
