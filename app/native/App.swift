@@ -7,6 +7,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
 {
   let isMCP = CommandLine.arguments.dropFirst().contains("--mcp")
   var mcpServer: MCPServer?
+  private var mcpCall: MCPCallCancellation?
   var automation: MCPAutomation?
   var window: NSWindow!
   var web: WKWebView!
@@ -119,36 +120,41 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     exit(1)
   }
 
-  private func handleMCP(_ name: String, _ arguments: Object,
+  private func handleMCP(_ name: String, _ arguments: Object, _ cancellation: MCPCallCancellation,
     completion: @escaping (Result<Object, Error>) -> Void) {
     guard let automation else { completion(.failure(Failure("MCPモードを起動してください。"))); return }
+    mcpCall = cancellation
+    func finish(_ result: Result<Object, Error>) {
+      automation.finish()
+      DispatchQueue.main.async {
+        self.mcpCall = nil
+        completion(result)
+      }
+    }
     queue.async {
       do {
-        if let result = try automation.begin(name, arguments: arguments) {
-          automation.finish()
-          completion(.success(result))
+        if let result = try automation.begin(name, arguments: arguments, cancellation: cancellation) {
+          finish(.success(result))
           return
         }
       } catch {
-        automation.finish()
-        completion(.failure(error))
+        finish(.failure(error))
         return
       }
       DispatchQueue.main.async {
         self.web.callAsyncJavaScript("return await window.permitkitMCP(name, args)",
           arguments: ["name": name, "args": arguments], in: nil, in: .page) { reply in
             self.queue.async {
-              automation.finish()
               switch reply {
               case .success(let value):
-                if let result = value as? Object { completion(.success(result)) }
-                else { completion(.failure(Failure("MCPツールの結果を読み取れません。"))) }
+                if let result = value as? Object { finish(.success(result)) }
+                else { finish(.failure(Failure("MCPツールの結果を読み取れません。"))) }
               case .failure(let error):
                 // WebKit puts a rejected Promise's message in the JavaScript error details.
                 let details = (error as NSError).userInfo
                 let message = details["WKJavaScriptExceptionMessage"] as? String
                   ?? details["WKJavaScriptAsyncFunctionRejectionReason"] as? String
-                completion(.failure(Failure(message ?? error.localizedDescription)))
+                finish(.failure(Failure(message ?? error.localizedDescription)))
               }
             }
         }
@@ -360,6 +366,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     }
     let p = body["payload"] as? Object ?? [:]
     if isMCP {
+      do { try mcpCall?.check() } catch { replyHandler(nil, error.localizedDescription); return }
       if name == "startupFailure" { exitMCP(p["message"] as? String ?? "初期化に失敗しました。") }
       let allowed = ["init", "ready", "map", "classify", "species", "fernDistribution", "nearbyFernMeshes",
         "mcpExport", "mcpPeople", "mcpBoundary", "mcpPhoto", "image", "template", "speciesWorkbook", "terrainTile"]

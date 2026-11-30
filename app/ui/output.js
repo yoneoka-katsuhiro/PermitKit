@@ -78,6 +78,36 @@ function recipient(id, kind) {
     ...saved,
   }
 }
+// Match unpaired UTF-16 surrogates without splitting supplementary Japanese characters.
+const officeEscapedCharacters =
+  /[\u0000-\u0008\u000b-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g
+
+// Pasted Word text may contain manual line and page breaks. Both must become legal XML.
+function officeDocumentText(value) {
+  return String(value ?? '')
+    .replace(/\r\n?|[\u000b\u000c]/g, '\n')
+    .replace(officeEscapedCharacters, '')
+}
+function applicationPlace(permit) {
+  const place = P.info.place.trim()
+  const names = P.sites.map((site) => site.name)
+  const subset = permit.sites.map((site) => site.name).join('・')
+  const known = new Set(names.map(norm))
+  const entries = (value) => value.split(/[・、,，／/]/u).map(norm)
+  const siteList = entries(place)
+  // The planning workflow can derive the entire place field by joining the site names.
+  if (!place || norm(place) === norm(subset) || norm(place) === norm(names.join('、')) ||
+      (siteList.length > 1 && siteList.every((name) => known.has(name)))) return subset
+  const trailing = place.match(/[（(]([^()（）]*)[）)]$/)
+  if (trailing) {
+    if (entries(trailing[1]).every((name) => known.has(name))) {
+      const locality = place.slice(0, trailing.index).trim()
+      return locality ? locality + '（' + subset + '）' : subset
+    }
+    return place + '　調査地点　' + subset
+  }
+  return place + '（' + subset + '）'
+}
 function speciesLine(d) {
   return d.kind === 'special'
     ? '指定植物' + d.plants.length + '種（詳細は、別紙の種リストを参照）。'

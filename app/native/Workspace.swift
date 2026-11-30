@@ -173,6 +173,20 @@ final class Workspace {
     }
     try jsonData(record).write(to: file, options: .atomic)
   }
+  // A client can disconnect after publication but before the recent-project entry is written.
+  func registerExportIfNeeded(at manifest: URL) throws {
+    let marker = manifest.deletingLastPathComponent().appendingPathComponent(".parkmit-project")
+    let id = try String(contentsOf: marker, encoding: .utf8)
+    let file = try historyFile(id)
+    if let existing = try? dict(Data(contentsOf: file)), existing["id"] as? String == id,
+      existing["path"] is String, let previous = existing["project"] as? Object, previous["id"] as? String == id {
+      return
+    }
+    let project = try dict(Data(contentsOf: manifest))
+    try validate(project)
+    guard project["id"] as? String == id else { throw Failure("出力した調査の識別子を確認できません。") }
+    try snapshot(project, at: manifest)
+  }
   func create(project: Object, sourceID: String?) throws -> Object {
     try validate(project)
     let parent = projectParent(for: sourceID)

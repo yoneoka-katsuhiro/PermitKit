@@ -47,7 +47,7 @@ async function buildSpeciesExcel(d) {
     const literal = value
       .replace(/_x([0-9A-Fa-f]{4})_/g, '_x005F_x$1_')
       .replace(
-        /[\u0000-\u0008\u000b-\u000d\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu,
+        officeEscapedCharacters,
         (char) => '_x' + char.charCodeAt(0).toString(16).padStart(4, '0').toUpperCase() + '_',
       )
     const text = element('t', literal)

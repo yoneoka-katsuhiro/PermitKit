@@ -200,19 +200,6 @@ const parseXML = (t) => {
 }
 const serialize = (d) => new XMLSerializer().serializeToString(d)
 const direct = (el, name) => Array.from(el.children).filter((c) => c.localName === name)
-function places(d) {
-  const suffix = d.sites.map((s) => s.name).join('・')
-  const place = P.info.place.trim()
-  const trailing = place.match(/[（(]([^()（）]*)[）)]$/)
-  if (trailing) {
-    const names = new Set(P.sites.map((s) => norm(s.name)))
-    const entries = trailing[1].split(/[・、,，／/]/).map(norm)
-    if (entries.every((n) => names.has(n)))
-      return place.slice(0, trailing.index).trim() + '（' + suffix + '）'
-    return place + '　調査地点　' + suffix
-  }
-  return place + '（' + suffix + '）'
-}
 function personLine(p) {
   return [p.org, p.name, p.phone, p.email].filter(Boolean).join('　')
 }
@@ -251,7 +238,7 @@ async function buildWord(d, getPlate = plate) {
   function runText(text, props = null) {
     const r = we('r')
     if (props) r.append(props)
-    String(text || '')
+    officeDocumentText(text)
       .split('\n')
       .forEach((line, i) => {
         if (i) r.append(we('br'))
@@ -357,7 +344,7 @@ async function buildWord(d, getPlate = plate) {
       .join('\n')
     const values = [
       info.purpose,
-      places(d),
+      applicationPlace(d),
       info.habitat,
       speciesLine(d),
       info.quantity,
@@ -398,7 +385,7 @@ async function buildWord(d, getPlate = plate) {
     setPara(
       ps[17],
       [
-        places(d),
+        applicationPlace(d),
         ...forests,
         ...d.sites.map(
           (s) => s.name + '　' + compartments(s) + (s.subcompartment ? '　' + s.subcompartment : ''),

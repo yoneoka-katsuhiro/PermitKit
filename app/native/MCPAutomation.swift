@@ -8,6 +8,7 @@ final class MCPAutomation {
   let outputRoot: URL
   let photoRoot: URL
   private var activeTool = ""
+  private var cancellation: MCPCallCancellation?
   private var requestID: UUID?
   private var planHash = ""
   private var peopleSource: String?
@@ -20,7 +21,9 @@ final class MCPAutomation {
     self.photoRoot = photoRoot.standardizedFileURL
   }
 
-  func begin(_ tool: String, arguments: Object) throws -> Object? {
+  func begin(_ tool: String, arguments: Object, cancellation: MCPCallCancellation) throws -> Object? {
+    try cancellation.check()
+    self.cancellation = cancellation
     activeTool = tool
     let plan = arguments["plan"] as? Object ?? [:]
     peopleSource = plan["reusePeopleFrom"] as? String
@@ -39,6 +42,7 @@ final class MCPAutomation {
   }
 
   func finish() {
+    cancellation = nil
     activeTool = ""
     requestID = nil
     planHash = ""
@@ -76,6 +80,7 @@ final class MCPAutomation {
   }
 
   func photo(path: String, inspect: Bool) throws -> Object {
+    try cancellation?.check()
     guard !path.isEmpty, inspect || activeTool == "export_application" else {
       throw Failure("写真フォルダ内の画像を指定してください。")
     }
@@ -102,7 +107,7 @@ final class MCPAutomation {
 
   /// The entire editable project, its batch and retry receipt become visible with one rename.
   func publish(_ payload: Object) throws -> Object {
-    guard activeTool == "export_application", let id = requestID,
+    guard activeTool == "export_application", let id = requestID, let cancellation,
       var project = payload["project"] as? Object, let title = project["title"] as? String,
       let files = payload["files"] as? [Object], let manifest = payload["manifest"] as? [Object],
       let signature = payload["signature"] as? String, let summary = payload["result"] as? Object,
@@ -110,6 +115,7 @@ final class MCPAutomation {
       files.compactMap({ $0["name"] as? String }) == manifest.compactMap({ $0["file"] as? String }),
       files.count == manifest.count
     else { throw Failure("申請書一式の内容を確認できませんでした。") }
+    try cancellation.check()
     if let existing = try publishedResult() { return existing }
     try workspace.validate(project)
     let folderName = try workspace.leaf(title)
@@ -122,28 +128,37 @@ final class MCPAutomation {
     let batch = try workspace.export(files, in: folder)
     project["lastExport"] = ["batch": batch, "files": manifest, "signature": signature, "overviewSites": overview] as Object
     try workspace.writeNewProject(project, in: folder)
-    let receipt: Object = ["digest": planHash, "folder": folderName, "batch": batch,
+    let receipt: Object = ["requestId": id.uuidString, "digest": planHash, "folder": folderName, "batch": batch,
       "files": files.compactMap { $0["name"] as? String }, "summary": summary]
     try jsonData(receipt).write(to: folder.appendingPathComponent(".permitkit-mcp.json"), options: .atomic)
     let target = outputRoot.appendingPathComponent(id.uuidString, isDirectory: true)
-    if renamex_np(stage.path, target.path, UInt32(RENAME_EXCL)) != 0 {
+    let renamed = try cancellation.whileActive { renamex_np(stage.path, target.path, UInt32(RENAME_EXCL)) }
+    if renamed != 0 {
       if let existing = try publishedResult() { return existing }
       throw Failure("調査フォルダを保存できませんでした。保存先を確認してください。")
     }
-    let file = target.appendingPathComponent(folderName).appendingPathComponent(ProjectDocument.filename)
-    try workspace.snapshot(project, at: file)
     return try result(from: receipt, at: target)
   }
 
   private func publishedResult() throws -> Object? {
     guard let requestID else { return nil }
-    let target = outputRoot.appendingPathComponent(requestID.uuidString)
+    let target = outputRoot.resolvingSymlinksInPath().standardizedFileURL.appendingPathComponent(requestID.uuidString)
     guard fm.fileExists(atPath: target.path) else { return nil }
+    guard target.resolvingSymlinksInPath().standardizedFileURL.path == target.path
+    else { throw Failure("以前の出力先が移動されています。出力先を確認してください。") }
     let entries = try fm.contentsOfDirectory(at: target, includingPropertiesForKeys: [.isDirectoryKey],
       options: .skipsHiddenFiles)
-    guard entries.count == 1, let folder = entries.first,
-      let receipt = try? dict(Data(contentsOf: folder.appendingPathComponent(".permitkit-mcp.json"))),
-      receipt["folder"] as? String == folder.lastPathComponent
+    // A GUI duplicate can be saved alongside the original survey in this directory.
+    let receipts = entries.compactMap { folder -> Object? in
+      let file = folder.appendingPathComponent(".permitkit-mcp.json")
+      guard file.resolvingSymlinksInPath().standardizedFileURL.path == file.standardizedFileURL.path,
+        (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+        let receipt = try? dict(Data(contentsOf: file)), receipt["folder"] as? String == folder.lastPathComponent,
+        receipt["requestId"] == nil || receipt["requestId"] as? String == requestID.uuidString
+      else { return nil }
+      return receipt
+    }
+    guard receipts.count == 1, let receipt = receipts.first
     else { throw Failure("以前の出力先に元の調査が見つかりません。別のrequestIdで新しく出力できます。") }
     guard receipt["digest"] as? String == planHash
     else { throw Failure("このrequestIdは別の計画で使用済みです。変更した計画には新しいUUIDを指定してください。") }
@@ -166,7 +181,8 @@ final class MCPAutomation {
       else { throw Failure("以前の出力先に書類が見つかりません。新しく出力する場合は別のrequestIdを指定してください。") }
       return url
     }
-    result["projectPath"] = try verified(file).path
+    let projectFile = try verified(file)
+    result["projectPath"] = projectFile.path
     result["batch"] = batch
     result["requestId"] = target.lastPathComponent
     result["artifacts"] = try names.map { name -> Object in
@@ -180,6 +196,7 @@ final class MCPAutomation {
       }
       return ["name": name, "path": url.path, "uri": url.absoluteString, "mimeType": mime]
     }
+    try workspace.registerExportIfNeeded(at: projectFile)
     return result
   }
 }

@@ -4,15 +4,15 @@
 
 ## 開き方
 
-1. [PermitKit 0.1.0（macOS用ZIP）](https://github.com/yoneoka-katsuhiro/PermitKit/releases/download/v0.1.0/PermitKit-macOS.zip) をダウンロードし、展開した `PermitKit.app` を「アプリケーション」に移して開きます。配布版はアドホック署名です。Appleの公証は受けていません。
+1. [PermitKit 0.1.1（macOS用ZIP）](https://github.com/yoneoka-katsuhiro/PermitKit/releases/download/v0.1.1/PermitKit-macOS.zip) をダウンロードし、展開した `PermitKit.app` を「アプリケーション」に移して開きます。配布版はアドホック署名です。Appleの公証は受けていません。
 2. 「＋」から調査を作成し、対象の国立公園を選びます。全国35公園の地種区分、公園内とその周辺の林班、指定植物表、担当窓口がアプリに入っています。調査名や目的の入力例には「XXX国立公園」を使用しています。
-3. 自分で用意した公園データを使う場合は、Fileメニューの「公園データを選ぶ…」から「全国共通」が入ったフォルダを選びます。同梱データだけを利用したい方には[公園データ単体のZIP](https://github.com/yoneoka-katsuhiro/PermitKit/releases/download/v0.1.0/PermitKit-ParkData.zip)もあります。調査と入力履歴は利用者のMacに保存されます。
+3. 自分で用意した公園データを使う場合は、Fileメニューの「公園データを選ぶ…」から「全国共通」が入ったフォルダを選びます。同梱データだけを利用したい方には[公園データ単体のZIP](https://github.com/yoneoka-katsuhiro/PermitKit/releases/download/v0.1.1/PermitKit-ParkData.zip)もあります。調査と入力履歴は利用者のMacに保存されます。
 
 初回にmacOSが起動を止めた場合の手順は、Appleが案内しています。[Macでアプリを安全に開く](https://support.apple.com/ja-jp/102445)
 
 ## AIに調査計画から書類を作成してもらう
 
-0.1.0のビルド7から、ローカルMCPサーバーを搭載しています。「Help」→「AIとの接続設定…」で、今開いているアプリの場所に合わせた接続設定をコピーできます。Codexでは「Codex用の登録コマンドをコピー」を選び、ターミナルで一度実行します。ほかのローカルMCP対応クライアントにはJSONの設定を登録します。接続時はAIクライアントがPermitKitをバックグラウンドで起動します。普段使っているウィンドウやマウスはそのまま使えます。
+PermitKitはローカルMCPサーバーとしても使えます。「Help」→「AIとの接続設定…」で、今開いているアプリの場所に合わせた接続設定をコピーできます。Codexでは「Codex用の登録コマンドをコピー」を選び、ターミナルで一度実行します。ほかのローカルMCP対応クライアントにはJSONの設定を登録します。接続時はAIクライアントがPermitKitをバックグラウンドで起動します。普段使っているウィンドウやマウスはそのまま使えます。
 
 たとえば、次のように調査計画と対象種のリストを渡します。
 
@@ -62,7 +62,7 @@ AIが調査目的や採取方法の文章を整え、PermitKitが調査範囲と
 
 ## ビルドと検証
 
-表示バージョンは0.1.0です。変更の指定があるまでこの番号を使い、必要に応じてビルド番号を更新します。
+v0.1.1のビルド番号は8です。
 
 リリースの `PermitKit-ParkData.zip` を `dist/` に置き、`bash scripts/build.sh` を実行すると、公園データ入りUniversalアプリと配布ZIPを生成します。データZIPが別の場所にある場合は `PERMITKIT_PARK_DATA_ZIP` にパスを指定します。ビルドにはXcode Command Line Toolsを使用します。元の全国版GISワークスペースからデータZIPを再作成する場合は、Python 3とPillowで `python3 scripts/build_park_data.py /path/to/workspace` を実行します。アプリ利用者側のPythonやNode.jsのインストールは不要です。ローカルビルドはアドホック署名です。一般配布用の署名と公証に対応する設定は `PERMITKIT_SIGN_IDENTITY` と `PERMITKIT_NOTARY_PROFILE` です。後者は事前に登録したnotarytoolのキーチェーンプロファイル名を指定します。
 

@@ -216,11 +216,40 @@ async def run(executable):
             inferred, _ = await client.call("prepare_application", {"plan": named_place})
             assert inferred["ready"] and inferred["derived"]["offices"][0]["office"] == park_office["office_id"], inferred
             assert inferred["derived"]["addressees"] == [{"office": park_office["office_id"], "addressee": "九州環境局長"}]
+            # A mailing address provided for Iriomote is not the office for a second site on Ishigaki.
+            islands = copy.deepcopy(plan)
+            islands["sites"].append({
+                "name": "石垣島 調査地点", "park": "NP035", "kinds": ["protection"],
+                "points": [[124.19715, 24.43460], [124.19725, 24.43460], [124.19720, 24.43470]],
+            })
+            unresolved_office, _ = await client.call("prepare_application", {"plan": islands})
+            assert not any(o["selected"] and o["office_id"] == park_office["office_id"]
+                           for o in unresolved_office["sites"][1]["offices"]), "Iriomote office applied to Ishigaki"
+            east_offices, _ = await client.call("search_catalog", {"kind": "offices", "park": "NP035", "query": "石垣自然保護官"})
+            east_id = east_offices["matches"][0]["office_id"]
+            islands["sites"][1]["parkOffice"] = east_id
+            islands["species"].append({"name": "試験植物", "sites": ["石垣島 調査地点"]})
+            split, _ = await client.call("prepare_application", {"plan": islands})
+            protected = {item["office"]: item["speciesCount"] for item in split["permits"] if item["kind"] == "protection"}
+            assert split["ready"] and len(split["permits"]) == 4 and protected == {park_office["office_id"]: 1, east_id: 2}, split
             undecided = {"parks": ["NP013"], "sites": [{"name": "区分未定の照合地点", "park": "NP013",
                          "points": [[138.79260, 36.75659], [138.79263, 36.75659], [138.79262, 36.75661]]}]}
             unresolved, _ = await client.call("prepare_application", {"plan": undecided})
             assert any(issue["field"] == "sites[0].kinds" for issue in unresolved["issues"]), unresolved
             assert not list(destination.iterdir()), "Preview must not write a project"
+            cancelled_args = {"plan": plan, "requestId": str(uuid.uuid4())}
+            await client.send({"jsonrpc": "2.0", "id": "cancel-export", "method": "tools/call",
+                               "params": {"name": "export_application", "arguments": cancelled_args}})
+            await client.send({"jsonrpc": "2.0", "method": "notifications/cancelled",
+                               "params": {"requestId": "cancel-export"}})
+            # Tools execute serially. When this lookup returns, the cancelled export has fully unwound.
+            await client.call("search_catalog", {"kind": "parks", "query": "西表"})
+            assert not list(destination.iterdir()), "Cancelled export published or left a staging folder"
+            async with session(executable, root) as disconnected:
+                await disconnected.handshake()
+                await disconnected.send({"jsonrpc": "2.0", "id": 20, "method": "tools/call",
+                                         "params": {"name": "export_application", "arguments": cancelled_args}})
+            assert not list(destination.iterdir()), "Disconnected client published an export"
             request = {"plan": plan, "requestId": str(uuid.uuid4())}
             exported, content = await client.call("export_application", request)
             artifacts = verify_outputs(exported, content, plan, destination)
@@ -228,10 +257,27 @@ async def run(executable):
             resource = (await client.result("resources/read", {"uri": book["uri"]}))["contents"][0]
             assert base64.b64decode(resource["blob"], validate=True) == Path(book["path"]).read_bytes()
             assert "error" in await client.request("resources/read", {"uri": photo.as_uri()})
+            book_path = Path(book["path"])
+            before = book_path.stat()
+            with book_path.open("r+b") as stream:
+                first = stream.read(1)
+                stream.seek(0)
+                stream.write(b"X")
+            os.utime(book_path, ns=(before.st_atime_ns, before.st_mtime_ns))
+            assert "error" in await client.request("resources/read", {"uri": book["uri"]}), "Edited resource leaked"
+            with book_path.open("r+b") as stream:
+                stream.write(first)
+        project_file = Path(exported["projectPath"])
+        project_id = json.loads(project_file.read_text())["id"]
+        history_record = root / "library" / "History" / (project_id + ".json")
+        # Simulate interruption between publishing the directory and recording it in Recents.
+        history_record.unlink()
+        (project_file.parent.parent / "継続調査のメモ.txt").write_text("次年度の準備")
         async with session(executable, root) as client:
             await client.handshake()
             replay, _ = await client.call("export_application", request)
             assert replay["projectPath"] == exported["projectPath"] and replay["artifacts"] == exported["artifacts"]
+            assert Path(json.loads(history_record.read_text())["path"]).samefile(project_file)
             continued = copy.deepcopy(plan)
             for key in ("applicant", "collectors", "contact", "samePerson"):
                 del continued[key]
@@ -240,6 +286,9 @@ async def run(executable):
             continued["sites"][0]["reuseBoundaryFrom"] = {"project": plan["title"], "site": plan["sites"][0]["name"]}
             preview, _ = await client.call("prepare_application", {"plan": continued})
             assert preview["ready"] and preview["permits"] == prepared["permits"], preview
+            preview_text = json.dumps(preview, ensure_ascii=False)
+            assert all(value not in preview_text for person in (plan["applicant"], plan["contact"])
+                       for value in (person["name"], person["email"], person["address"])), "Preview exposed saved personnel details"
             continued["sites"][0]["reuseBoundaryFrom"]["site"] = "登録のない地点"
             missing_site, _ = await client.call("export_application", {"plan": continued})
             assert not missing_site["ready"] and missing_site["issues"] and not missing_site.get("artifacts"), missing_site

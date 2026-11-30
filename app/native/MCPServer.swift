@@ -2,13 +2,33 @@ import CoreFoundation
 import Darwin
 import Foundation
 
+/// Shared by the wire reader and the worker doing an export. The commit runs under
+/// the same lock as cancellation, so the ordering of a cancel and the rename is unambiguous.
+final class MCPCallCancellation {
+  private let lock = NSLock()
+  private var cancelled = false
+
+  func cancel() {
+    lock.withLock { cancelled = true }
+  }
+
+  func check() throws { try whileActive {} }
+
+  func whileActive<T>(_ body: () throws -> T) throws -> T {
+    try lock.withLock {
+      guard !cancelled else { throw Failure("MCPクライアントが操作をキャンセルしました。") }
+      return try body()
+    }
+  }
+}
+
 /// The only remote entry points are the explicitly declared survey tools and their exported documents.
 final class MCPServer {
-  typealias Handler = (String, Object, @escaping (Result<Object, Error>) -> Void) -> Void
+  typealias Handler = (String, Object, MCPCallCancellation, @escaping (Result<Object, Error>) -> Void) -> Void
 
   private static let modern = "2026-07-28"
   private static let legacy = ["2025-11-25", "2025-06-18", "2024-11-05"]
-  private let serverInfo = ["name": "PermitKit", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"]
+  private let serverInfo = ["name": "PermitKit", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"]
   private let capabilities: Object = ["tools": Object(), "resources": Object()]
   private let instructions = "調査計画に沿って公園データを検索し、利用者が伝えた事実から申請文の下書きを作成します。未確定の事実は利用者に確認し、出力結果のファイルを提示してください。"
   private let queue = DispatchQueue(label: "jp.parkmit.mcp.transport")
@@ -28,7 +48,7 @@ final class MCPServer {
     let arguments: Object
     let version: String
     let byteCount: Int
-    var cancelled = false
+    let cancellation = MCPCallCancellation()
 
     init(_ id: AnyHashable, _ name: String, _ arguments: Object, _ version: String, _ byteCount: Int) {
       self.id = id
@@ -100,8 +120,11 @@ final class MCPServer {
         }
       }
       self.queue.sync {
-        if !line.isEmpty && !oversized { self.receive(line) }
+        // Closing stdin is the stdio client's shutdown signal. Do not start a
+        // queued export or publish one already in preparation after disconnect.
         self.closed = true
+        self.pending.removeAll()
+        self.active?.cancellation.cancel()
         self.runNext()
       }
     }
@@ -121,7 +144,7 @@ final class MCPServer {
       if method == "notifications/initialized", legacyVersion != nil { legacyReady = true }
       if method == "notifications/cancelled", let id = Self.requestID(params["requestId"]) {
         pending.removeAll { $0.id == id }
-        if active?.id == id { active?.cancelled = true }
+        if active?.id == id { active?.cancellation.cancel() }
       }
       return
     }
@@ -225,10 +248,10 @@ final class MCPServer {
     let call = pending.removeFirst()
     active = call
     DispatchQueue.main.async {
-      self.handler(call.name, call.arguments) { result in
+      self.handler(call.name, call.arguments, call.cancellation) { result in
         self.queue.async {
           guard self.active === call else { return }
-          if !call.cancelled {
+          if (try? call.cancellation.check()) != nil {
             switch result {
             case .success(let value): self.toolReply(call, value)
             case .failure(let error): self.toolError(call.id, call.version, error.localizedDescription)
@@ -384,14 +407,27 @@ final class MCPServer {
       guard descriptor >= 0 else { throw Failure("出力資料を開けません。") }
       let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
       var info = stat()
-      guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-        info.st_dev == identity.st_dev, info.st_ino == identity.st_ino,
-        info.st_size == identity.st_size, info.st_mtimespec.tv_sec == identity.st_mtimespec.tv_sec,
-        info.st_mtimespec.tv_nsec == identity.st_mtimespec.tv_nsec
-      else { throw Failure("出力後に資料が変更されています。保存先のファイルを確認してください。") }
+      func verifyIdentity() throws {
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+          info.st_dev == identity.st_dev, info.st_ino == identity.st_ino,
+          info.st_size == identity.st_size, info.st_mtimespec.tv_sec == identity.st_mtimespec.tv_sec,
+          info.st_mtimespec.tv_nsec == identity.st_mtimespec.tv_nsec,
+          info.st_ctimespec.tv_sec == identity.st_ctimespec.tv_sec,
+          info.st_ctimespec.tv_nsec == identity.st_ctimespec.tv_nsec
+        else { throw Failure("出力後に資料が変更されています。保存先のファイルを確認してください。") }
+      }
+      try verifyIdentity()
       guard info.st_size <= 64 * 1024 * 1024 else { throw Failure("64 MiBを超える資料は保存先のファイルをお使いください。") }
-      let data = try file.read(upToCount: Int(info.st_size) + 1) ?? Data()
-      guard data.count == info.st_size else { throw Failure("出力資料を最後まで読み取れません。") }
+      let expectedSize = Int(info.st_size)
+      var data = Data(capacity: expectedSize)
+      while data.count < expectedSize {
+        let size = min(1024 * 1024, expectedSize - data.count)
+        guard let part = try file.read(upToCount: size), !part.isEmpty else {
+          throw Failure("出力資料を最後まで読み取れません。")
+        }
+        data.append(part)
+      }
+      try verifyIdentity()
       return data
     }
   }

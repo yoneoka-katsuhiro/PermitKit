@@ -149,7 +149,7 @@ function mcpSpecies(plan, add) {
   }
   if (!P.species.length) add('species', '実際に採取を予定している対象種を指定してください。')
 }
-async function mcpSites(plan, selected, recipients, add, warnings, derived) {
+async function mcpSites(plan, selected, add, warnings, derived) {
   const siteReports = [], siteNames = new Set()
   const forestOffices = uniqueOffices('forest_entry')
   const targets = new Set(selected)
@@ -210,11 +210,11 @@ async function mcpSites(plan, selected, recipients, add, warnings, derived) {
     for (const id of parkIDs) {
       const options = catalog.offices.filter((o) => o.role === 'park_permits' && o.park_id === id)
       const specifiedOffice = id === context && input.parkOffice
-      const providedOffices = options.filter((o) => recipients.has(o.office_id))
       const location = name + (plan.sites.length === 1 ? ' ' + P.info.place : '')
+      // Letter and email settings belong to an office. Only site-specific input or
+      // the published jurisdiction determines which office receives this site's application.
       const chosen = specifiedOffice ? options.find((o) => o.office_id === specifiedOffice)
-        : options.length === 1 ? options[0] : providedOffices.length === 1 ? providedOffices[0]
-        : mcpJurisdiction(options, location, id)
+        : options.length === 1 ? options[0] : mcpJurisdiction(options, location, id)
       if (chosen) site.office[id] = chosen.office_id
       if (chosen && !specifiedOffice) (derived.offices ||= []).push({ site: name, park: id, office: chosen.office_id })
       if (specifiedOffice && !chosen) add(path + '.parkOffice', 'この公園の提出窓口IDを選んでください。')
@@ -270,7 +270,7 @@ async function mcpProject(plan) {
     else add('parks[' + i + ']', '公園名を照合できません。search_catalogで候補を確認してください。')
   }
   const recipients = await mcpPeopleAndRecipients(plan, add)
-  const siteReports = await mcpSites(plan, selected, recipients, add, warnings, derived)
+  const siteReports = await mcpSites(plan, selected, add, warnings, derived)
   if (!P.title && P.parks.length && mcpValidDate(P.info.start)) {
     const [year, month] = P.info.start.split('-').map(Number)
     P.title = (year - (month < 4 ? 1 : 0)) + '年度_' + parkName(P.parks[0]) + (P.parks.length > 1 ? 'ほか' : '') + '_植物採取調査'

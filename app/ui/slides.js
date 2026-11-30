@@ -8,15 +8,15 @@ async function buildSiteSlides(d, getPlate = plate) {
     bodyWidth = size.w - 2 * margin
   deck.defineLayout({ name: '調査別紙', width: size.w, height: size.h })
   deck.layout = '調査別紙'
-  deck.author = [P.applicant.org, P.applicant.name].filter(Boolean).join(' ')
-  deck.subject = d.label
-  deck.title = P.title + '　調査計画・添付図面'
+  deck.author = officeDocumentText([P.applicant.org, P.applicant.name].filter(Boolean).join(' '))
+  deck.subject = officeDocumentText(d.label)
+  deck.title = officeDocumentText(P.title + '　調査計画・添付図面')
   deck.theme = { headFontFace: 'Arial', bodyFontFace: 'Arial', lang: 'ja-JP' }
 
   function text(slide, value, position, options = {}) {
     if (!value) return
     // One string lets PowerPoint keep Japanese text and Western digits in the same paragraph.
-    slide.addText(String(value), {
+    slide.addText(officeDocumentText(value), {
       ...position,
       fontFace: 'Arial',
       lang: 'ja-JP',
@@ -47,7 +47,7 @@ async function buildSiteSlides(d, getPlate = plate) {
     measure.font = font + 'px Arial, "Hiragino Sans", sans-serif'
     const max = width * 72 * 0.94,
       lines = []
-    for (const para of String(value).replace(/\r\n?/g, '\n').split('\n')) {
+    for (const para of officeDocumentText(value).split('\n')) {
       let line = '',
         used = 0
       for (const ch of para) {
@@ -75,7 +75,7 @@ async function buildSiteSlides(d, getPlate = plate) {
         slide,
         part,
         { x: margin, y: 1.13, w: bodyWidth, h: 5.88 },
-        { fontSize: 16, objectName: name },
+        { fontSize: 16, objectName: officeDocumentText(name) },
       )
     })
   }
@@ -119,7 +119,7 @@ async function buildSiteSlides(d, getPlate = plate) {
       data,
       ...fitted(bitmap.naturalWidth, bitmap.naturalHeight, margin, 1.1, bodyWidth, 4.9),
       objectName: '写真',
-      altText: caption || title,
+      altText: officeDocumentText(caption || title),
     })
     const parts = paragraphs(caption || '', bodyWidth, 13, 4)
     text(
@@ -153,7 +153,7 @@ async function buildSiteSlides(d, getPlate = plate) {
         data: img.data,
         ...fitted(img.w, img.h, margin, 1.02, bodyWidth, 4.3),
         objectName: mapName,
-        altText: site.name + 'の' + mapName,
+        altText: officeDocumentText(site.name + 'の' + mapName),
       })
       const legend =
         kind === 'park'
@@ -196,7 +196,7 @@ async function buildSiteSlides(d, getPlate = plate) {
     '調査概要',
     [
       ['調査目的', P.info.purpose],
-      ['場所', P.info.place],
+      ['場所', applicationPlace(d)],
       ['行為地及びその付近の状況', P.info.habitat],
     ]
       .filter(([, v]) => v?.trim())

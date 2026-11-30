@@ -268,6 +268,52 @@ try {
       docPlan.find((d) => d.kind === 'special').plants.length === 1,
     'counts per document',
   )
+  await flush()
+  const other = freshSite('別の窓口の地点B', 'NP035')
+  const previousPlaceText = P.info.place
+  const originalPermitPurpose = P.info.purpose
+  P.sites.push(other)
+  P.info.place = [site.name, other.name].join('、')
+  P.info.purpose = '手動改行の前\u000b改行後の𠮷野\u0007川'
+  const parkPermit = docPlan.find((d) => d.kind === 'protection')
+  const testPlate = () => ({
+    data: picture.toDataURL('image/png'), w: 220, h: 100, scale: 1000, source: '検証用地図',
+  })
+  const word = await JSZip.loadAsync(await buildWord(parkPermit, testPlate), { base64: true })
+  const wordText = await word.file('word/document.xml').async('string')
+  assert(
+    wordText.includes(site.name) && !wordText.includes(other.name),
+    'Word limits a bare list of places to this permit',
+  )
+  const wordXml = parseXML(wordText)
+  const runs = [...wordXml.getElementsByTagNameNS('*', 't')].map((run) => run.textContent)
+  assert(runs.includes('手動改行の前') && runs.includes('改行後の𠮷野川'), 'pasted Word breaks remain editable')
+  P.info.place = '試験市（' + site.name + '・' + other.name + '）'
+  const slidePermit = {
+    ...parkPermit,
+    sites: parkPermit.sites.map((s) => ({ ...s, name: s.name + '\u0007', notes: '現地の状況' })),
+  }
+  const slides = await JSZip.loadAsync(await buildSiteSlides(slidePermit, testPlate), { base64: true })
+  const pages = slides.file(/^ppt\/slides\/slide\d+\.xml$/)
+  const contents = await Promise.all(pages.map((f) => f.async('string')))
+  const slideText = contents.join('')
+  assert(
+    slideText.includes('試験市（' + site.name + '）') && !slideText.includes(other.name),
+    'PowerPoint shows the same permit-specific locality',
+  )
+  const slideRuns = contents.flatMap((xml) =>
+    [...parseXML(xml).getElementsByTagNameNS('*', 't')].map((run) => run.textContent),
+  )
+  assert(slideRuns.includes('手動改行の前') && slideRuns.includes('改行後の𠮷野川'), 'pasted breaks survive in valid PowerPoint slides')
+  const pasteWorkbook = await buildSpeciesExcel({
+    ...parkPermit, plants: [{...parkPermit.plants[0], note: '𠮷野\u0007川'}],
+  })
+  const pasteArchive = await JSZip.loadAsync(pasteWorkbook, { base64: true })
+  const pasteSheet = parseXML(await pasteArchive.file('xl/worksheets/sheet1.xml').async('string'))
+  assert(pasteSheet.documentElement.textContent.includes('𠮷野_x0007_川'), 'Excel escapes controls after supplementary kanji')
+  P.sites.pop()
+  P.info.place = previousPlaceText
+  P.info.purpose = originalPermitPurpose
   await go('output')
   assert(
     !document.querySelector('#page').textContent.includes('添付地図の背景'),
