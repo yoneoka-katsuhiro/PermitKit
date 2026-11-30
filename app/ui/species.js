@@ -496,43 +496,28 @@ function renderSpecies(c) {
     if (!details.has(sp)) details.set(sp, speciesDetails(sp))
     return details.get(sp)
   }
-  function sortHeader(key, label) {
-    const active = speciesSort.key === key
-    const toggle = () => {
-      speciesSort = { key, direction: active ? -speciesSort.direction : 1 }
-      pageIndex = 0
-      draw()
-      list.querySelector('[data-species-sort="' + key + '"] button')?.focus({ preventScroll: true })
-    }
-    return h(
-      'th',
-      {
-        scope: 'col',
-        'data-species-sort': key,
-        'aria-sort': active ? (speciesSort.direction > 0 ? 'ascending' : 'descending') : 'none',
-        ondblclick: toggle,
+  const columns = [['name', '種名'], ['match', '照合結果'], ['scope', '採取範囲']]
+  const all = h('input', { type: 'checkbox', 'aria-label': '検索結果の種をすべて選択' })
+  const headers = columns.map(([key, label]) => {
+    const button = h('button', {
+      type: 'button', class: 'column-sort', 'aria-label': label + 'で並べ替え',
+    }, label)
+    return h('th', {
+      scope: 'col', 'data-species-sort': key,
+      onclick: (event) => {
+        // A double-click includes a second click on the same header.
+        if (event.detail > 1) return
+        speciesSort = { key, direction: speciesSort.key === key ? -speciesSort.direction : 1 }
+        pageIndex = 0
+        draw()
+        button.focus({ preventScroll: true })
       },
-      h(
-        'button',
-        {
-          type: 'button',
-          class: 'quiet',
-          title: 'ダブルクリックまたはEnter・スペースで並べ替え',
-          'aria-label': label + 'で並べ替え',
-          onclick: (e) => {
-            if (e.detail === 0) toggle()
-          },
-          onkeydown: (e) => {
-            if (e.key !== 'Enter' && e.key !== ' ') return
-            e.preventDefault()
-            if (!e.repeat) toggle()
-          },
-        },
-        label,
-        active ? (speciesSort.direction > 0 ? ' ↑' : ' ↓') : '',
-      ),
-    )
-  }
+    }, button)
+  })
+  const body = h('tbody')
+  const table = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, all), headers)), body)
+  const empty = h('div', { class: 'empty' })
+  list.append(table, empty)
   function draw() {
     const query = norm(speciesFilter)
     const hits = P.species.filter((s) => !query || norm(s.name + ' ' + s.sci).includes(query))
@@ -558,34 +543,17 @@ function renderSpecies(c) {
       all.indeterminate = count > 0 && count < hits.length
       for (const [id, input] of checkboxes) input.checked = selectedSpecies.has(id)
     }
-    const all = h('input', {
-      type: 'checkbox',
-      'aria-label': '検索結果の種をすべて選択',
-      onchange: (e) => {
-        hits.forEach((s) =>
-          e.target.checked ? selectedSpecies.add(s.id) : selectedSpecies.delete(s.id),
-        )
-        updateSelection()
-      },
+    all.onchange = () => {
+      hits.forEach((s) => all.checked ? selectedSpecies.add(s.id) : selectedSpecies.delete(s.id))
+      updateSelection()
+    }
+    headers.forEach((header, i) => {
+      const [column, label] = columns[i]
+      const active = column === key
+      header.setAttribute('aria-sort', active ? (direction > 0 ? 'ascending' : 'descending') : 'none')
+      header.firstElementChild.textContent = label + (active ? (direction > 0 ? ' ↑' : ' ↓') : '')
     })
-    const table = h(
-        'table',
-        {},
-        h(
-          'thead',
-          {},
-          h(
-            'tr',
-            {},
-            h('th', {}, all),
-            sortHeader('name', '種名'),
-            sortHeader('match', '照合結果'),
-            sortHeader('scope', '採取範囲'),
-          ),
-        ),
-      ),
-      body = h('tbody')
-    table.append(body)
+    body.replaceChildren()
     const pageCount = Math.ceil(hits.length / pageSize)
     pageIndex = Math.min(pageIndex, Math.max(0, pageCount - 1))
     const start = pageIndex * pageSize
@@ -596,15 +564,17 @@ function renderSpecies(c) {
         const picked = selectedSpecies.has(sp.id)
           ? P.species.filter((s) => selectedSpecies.has(s.id))
           : [sp]
+        const many = picked.length > 1 ? '（' + picked.length + '種）' : ''
         return [
-          ['種名・指定を編集', () => speciesEditor(sp)],
-          ['採取する地点・区分', () => scopeDialog(picked)],
-          ['種名をコピー', () => copy(picked.map((s) => s.name).join('\n'))],
+          ['種名・指定を編集…', () => speciesEditor(sp)],
+          ['採取する地点・区分…' + many, () => scopeDialog(picked)],
+          ['種名をコピー' + many, () => copy(picked.map((s) => s.name).join('\n'))],
           [
-            '選択した種を削除',
+            '削除' + many,
             () => {
               mark(() => (P.species = P.species.filter((s) => !picked.includes(s))))
               render()
+              toast(picked.length + '種を削除しました（⌘Zで元に戻せます）')
             },
           ],
         ]
@@ -681,17 +651,9 @@ function renderSpecies(c) {
         ),
       )
     }
-    list.replaceChildren(
-      hits.length
-        ? table
-        : h(
-            'div',
-            { class: 'empty' },
-            P.species.length
-              ? '一致する種はありません。'
-              : '採取する種は未登録です。',
-          ),
-    )
+    table.hidden = !hits.length
+    empty.hidden = !!hits.length
+    empty.textContent = P.species.length ? '一致する種はありません。' : '採取する種は未登録です。'
   }
   q.oninput = () => {
     speciesFilter = q.value

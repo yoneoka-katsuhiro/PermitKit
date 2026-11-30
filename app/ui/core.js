@@ -381,7 +381,7 @@ document.addEventListener('pointerdown', (e) => {
 })
 document.addEventListener('keydown', (e) => {
   if (!$('#context').hidden) {
-    const items = [...$('#context button')]
+    const items = [...document.querySelectorAll('#context button')]
     if (e.key === 'Escape') {
       hideMenu()
       return
@@ -752,7 +752,39 @@ async function openProject(action = 'open', payload = {}) {
 }
 let projectSort = 'updated',
   projectDescending = true,
-  selectedProject = ''
+  selectedProject = '',
+  closingProject = null
+function resetProject() {
+  clearTimeout(timer)
+  P = null
+  dirty = false
+  savedError = ''
+  activeSite = ''
+  savedView = null
+  lastGroup = ''
+  undoStack = []
+  redoStack = []
+  selectedSpecies.clear()
+}
+function closeProject() {
+  if (closingProject || !P || $('#dialog').open) return closingProject
+  const id = P.id
+  $('main').inert = true
+  closingProject = (async () => {
+    try {
+      await flush()
+      await api('closeProject', { id })
+      if (P?.id === id) {
+        resetProject()
+        await go('home')
+      }
+    } finally {
+      $('main').inert = false
+      closingProject = null
+    }
+  })()
+  return closingProject
+}
 async function confirmProjectTrash(id) {
   if (!id) return
   if (P?.id === id) await flush()
@@ -769,16 +801,7 @@ async function confirmProjectTrash(id) {
         historyList = reply.history
         if (selectedProject === id) selectedProject = ''
         if (reply.closed) {
-          clearTimeout(timer)
-          P = null
-          dirty = false
-          savedError = ''
-          activeSite = ''
-          savedView = null
-          lastGroup = ''
-          undoStack = []
-          redoStack = []
-          selectedSpecies.clear()
+          resetProject()
           route = 'home'
         }
         closeModal()
@@ -968,11 +991,10 @@ function renderHome(c) {
         btn('公園データのフォルダを選ぶ…', () => window.parkmitCommand('data')),
       ),
     )
-  const tools = h('div', { class: 'list-tools', hidden: true }, h('span', { class: 'grow' }), search)
+  const tools = h('div', { class: 'list-tools', hidden: !historyList.length }, h('span', { class: 'grow' }), search)
   search.onkeydown = (e) => {
     if (e.key === 'Escape') {
       search.value = ''
-      tools.hidden = true
       draw()
     }
   }
@@ -984,21 +1006,34 @@ function help() {
     'PermitKitの使い方',
     [
       ...[
-        ['前回の文章を使う', '空欄に表示された文章はEnterで入力できます。時計のボタンで別の調査の記述も選べます。'],
-        ['移動中に地図を使う', '出発前に「調査地点」で「地図をオフライン保存…」を選びます。'],
-        [
-          '右クリック／Control＋クリック',
-          '地点・ピン・種の行に、その場所で使える操作を表示します。キーボードでは Shift＋F10。',
-        ],
-        ['⌘N / ⌘O / ⇧⌘D', '新規作成・開く・継続調査の複製'],
-        ['⌘S / ⌘Z / ⇧⌘Z', '保存・取り消し・やり直し'],
-        ['⌘F / ⇧⌘E', '現在の工程を検索・出力画面へ'],
-        ['ドラッグ＆ドロップ', '種リストにはCSVを、地点や器具には写真をドロップできます。'],
-        [
-          '保存と復元',
-          '変更は自動保存されます。Fileから直前の状態に戻したり、写真と書類を含むバックアップを保存できます。',
-        ],
+        ['前回の文章を使う', '欄に薄く表示された文章は、Enterでそのまま入力できます。時計のボタンからは、ほかの調査で書いた文章を選べます。'],
+        ['オフラインで地図を使う', '出発前に「調査地点」で「地図をオフライン保存…」を選びます。'],
+        ['右クリック', '地点・ピン・種の行を右クリック（またはControl＋クリック）すると、その行で使える操作が出ます。キーボードではShift＋F10。'],
+        ['ドラッグ＆ドロップ', '種リストの画面にはCSVを、地点や器具の写真欄には写真をドロップできます。'],
+        ['保存', '変更は自動で保存されます。Fileメニューから直前の状態に戻したり、写真と書類を含むバックアップを書き出せます。'],
       ].map(([k, v]) => h('div', {}, h('strong', {}, k), hint(v))),
+      h('strong', {}, 'キーボードショートカット'),
+      h(
+        'table',
+        { class: 'shortcuts' },
+        h(
+          'tbody',
+          {},
+          [
+            ['⌘N', '新規プロジェクト'],
+            ['⌘O', 'プロジェクトを開く'],
+            ['⇧⌘D', '継続調査として複製'],
+            ['⌘W', 'プロジェクトを閉じる'],
+            ['⌘S', '保存'],
+            ['⌘Z / ⇧⌘Z', '取り消す / やり直す'],
+            ['⌘F', '検索'],
+            ['⇧⌘E', '確認と出力'],
+            ['⌘1〜⌘6', '調査概要〜確認と出力に移動'],
+            ['⌘0', 'プロジェクト一覧'],
+            ['⌃⌘S', 'サイドバーを表示／非表示'],
+          ].map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v))),
+        ),
+      ),
     ],
     [btn('閉じる', closeModal, 'primary')],
   )

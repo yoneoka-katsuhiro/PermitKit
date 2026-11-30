@@ -2,6 +2,7 @@
 window.parkmitCommand = async (name) => {
   try {
     if (exporting) return
+    if (closingProject) await closingProject
     if (name.startsWith('trash|')) return await confirmProjectTrash(name.slice(6))
     if (name.startsWith('revealRecent|')) return await api('showRecent', { id: name.slice(13) })
     if (name.startsWith('duplicate|')) {
@@ -15,17 +16,18 @@ window.parkmitCommand = async (name) => {
       return addSite()
     }
     if (name.startsWith('siteAction|') && P) {
-      const [, id, index] = name.split('|'),
+      const [, id, key] = name.split('|'),
         s = P.sites.find((v) => v.id === id)
       if (s) {
         route = 'map'
         setActive(s)
-        const action = siteOps(s)[Number(index)]
+        const action = siteOps(s).find((op) => op[2] === key)
         if (action) return action[1]()
       }
       return
     }
     if (name.startsWith('nav:')) {
+      if ($('#dialog').open) return
       const next = name.slice(4)
       if (next.startsWith('recent|')) return await openProject('recent', { id: next.slice(7) })
       if (next === 'library') return library()
@@ -59,6 +61,8 @@ window.parkmitCommand = async (name) => {
         return newProject(P)
       case 'home':
         return go('home')
+      case 'close':
+        return await closeProject()
       case 'save':
         if (P) {
           await flush()
@@ -78,7 +82,7 @@ window.parkmitCommand = async (name) => {
           const prior = await api('previous', { id: P.id })
           modal(
             '直前の保存状態に戻しますか',
-            [hint('最後の自動保存のひとつ前に戻します。Editの「取り消す」で現在の内容に戻せます。')],
+            [hint('最後に自動保存したひとつ前の状態に戻します。戻した後でも、⌘Z（取り消す）で今の内容に戻せます。')],
             [
               btn('キャンセル', closeModal),
               btn(
@@ -163,14 +167,20 @@ window.parkmitCommand = async (name) => {
         const config = { mcpServers: { permitkit: { command, args: ['--mcp'] } } }
         const json = JSON.stringify(config, null, 2)
         const shellPath = "'" + command.replaceAll("'", "'\\''") + "'"
+        const claude = 'claude mcp add --scope user permitkit -- ' + shellPath + ' --mcp'
         const codex = 'codex mcp add permitkit -- ' + shellPath + ' --mcp'
-        const example = 'この調査計画をPermitKitで申請資料にしてください。公園と林班を照合して、足りない情報はまとめて聞いてください。最後にWord・Excel・PowerPointと提出先ごとのメール案をください。'
-        return modal('AIとの接続設定', [
-          hint('利用するAIアプリのローカルMCPサーバー設定に登録します。'),
-          field('MCPサーバー設定（JSON）', h('textarea', { readOnly: true, rows: 7, value: json })),
-          row(btn('設定をコピー', () => copy(json)), btn('Codex用の登録コマンドをコピー', () => copy(codex))),
-          field('AIへの依頼例', h('textarea', { readOnly: true, rows: 3, value: example })),
-          btn('依頼例をコピー', () => copy(example)),
+        const example = 'この計画で採取許可を申請します。調査地点の区域と林班を確認し、足りない情報をまとめて聞いてください。申請書（Word）、種リスト（Excel）、地図・写真（PowerPoint）と窓口ごとのメール文面を作ってください。'
+        return modal('AIアプリとの接続', [
+          h('strong', {}, 'Claude Code・Codex'),
+          hint('使うアプリの登録コマンドをコピーし、ターミナルで実行してください。'),
+          row(btn('Claude Code用をコピー', () => copy(claude), '', 'copy'), btn('Codex用をコピー', () => copy(codex), '', 'copy')),
+          h('strong', {}, 'Claudeデスクトップアプリ・その他のMCPクライアント'),
+          hint('新しい設定ファイルには以下のJSONを貼り付けます。設定済みの場合は、既存の mcpServers に permitkit の項目を追加してください。'),
+          h('textarea', { readOnly: true, rows: 7, value: json, 'aria-label': 'MCPサーバー設定（JSON）' }),
+          btn('JSONをコピー', () => copy(json), '', 'copy'),
+          hint('保存後はAIアプリを再起動してください。PermitKitを移動した場合は再登録が必要です。'),
+          field('AIへの頼み方の例', h('textarea', { readOnly: true, rows: 3, value: example })),
+          btn('例をコピー', () => copy(example), 'quiet', 'copy'),
         ], [btn('閉じる', closeModal, 'primary')])
       }
       case 'sources':

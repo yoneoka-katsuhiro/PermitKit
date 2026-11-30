@@ -2,7 +2,7 @@ import Cocoa
 import UniformTypeIdentifiers
 import WebKit
 
-final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate,
+final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation, WKUIDelegate,
   WKNavigationDelegate, WKScriptMessageHandlerWithReply
 {
   let isMCP = CommandLine.arguments.dropFirst().contains("--mcp")
@@ -207,6 +207,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
   @objc func action(_ sender: NSMenuItem) {
     if let c = sender.representedObject as? String { command(c) }
   }
+  func validateMenuItem(_ item: NSMenuItem) -> Bool {
+    guard let cmd = item.representedObject as? String else { return true }
+    if cmd.hasPrefix("nav:") || ["close", "save", "backup", "restore", "output", "folder"].contains(cmd) {
+      return chrome?.hasProject == true
+    }
+    return true
+  }
   func menus() {
     let bar = NSMenu()
     func submenu(_ name: String) -> NSMenu {
@@ -234,13 +241,19 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     app.addItem(
       withTitle: "PermitKitを隠す", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
     app.addItem(
+      withTitle: "ほかを隠す", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h"
+    ).keyEquivalentModifierMask = [.command, .option]
+    app.addItem(withTitle: "すべてを表示", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+    app.addItem(.separator())
+    app.addItem(
       withTitle: "PermitKitを終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     let file = submenu("File")
-    item(file, "New Project…", "new", "n")
-    item(file, "Open Project…", "open", "o")
-    item(file, "最近使ったプロジェクト", "home")
-    item(file, "Duplicate Project…", "duplicate", "d", [.command, .shift])
+    item(file, "新規プロジェクト…", "new", "n")
+    item(file, "プロジェクトを開く…", "open", "o")
+    item(file, "最近使ったプロジェクト", "home", "0")
+    item(file, "継続調査として複製…", "duplicate", "d", [.command, .shift])
     file.addItem(.separator())
+    item(file, "プロジェクトを閉じる", "close", "w")
     item(file, "保存", "save", "s")
     item(file, "バックアップを書き出す…", "backup")
     item(file, "直前の保存状態に戻す…", "restore")
@@ -258,10 +271,24 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     ] { edit.addItem(withTitle: t, action: Selector(s), keyEquivalent: k) }
     edit.addItem(.separator())
     item(edit, "検索", "find", "f")
+    let navigation = NSMenu(title: "移動")
+    let navigationItem = edit.addItem(withTitle: navigation.title, action: nil, keyEquivalent: "")
+    navigationItem.submenu = navigation
+    for (i, (route, title)) in [
+      ("overview", "調査概要"), ("map", "調査地点"), ("species", "採取内容・種リスト"),
+      ("collectors", "採取者名簿"), ("people", "申請者・担当者"), ("output", "確認と出力"),
+    ].enumerated() {
+      item(navigation, title, "nav:" + route, String(i + 1))
+    }
+    let sidebar = edit.addItem(withTitle: "サイドバーを表示／非表示",
+      action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "s")
+    sidebar.target = chrome.split
+    sidebar.keyEquivalentModifierMask = [.control, .command]
     let help = submenu("Help")
     item(help, "PermitKitの使い方", "help", "?")
-    item(help, "AIとの接続設定…", "mcpSettings")
+    item(help, "AIアプリとの接続…", "mcpSettings")
     item(help, "資料の出典とライセンス", "sources")
+    NSApp.helpMenu = help
     NSApp.mainMenu = bar
   }
   func choose(
@@ -614,6 +641,18 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         }
         replyHandler(true, nil)
         return
+      case "composeMail":
+        queue.async {
+          let attachments = Result {
+            try self.workspace.mailAttachments(projectID: p["projectID"] as? String ?? "",
+              batch: p["batch"] as? String ?? "", names: p["files"] as? [String] ?? [])
+          }
+          DispatchQueue.main.async {
+            do { replyHandler(try self.openMailDraft(p, files: attachments.get()), nil) }
+            catch { replyHandler(nil, error.localizedDescription) }
+          }
+        }
+        return
       case "pdf":
         let dir = try workspace.outputURL(p["batch"] as? String ?? "")
         let url = dir.appendingPathComponent(try workspace.leaf(p["file"] as? String ?? ""))
@@ -640,10 +679,40 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
       queue.async {
         do {
           let value = try self.work(name, p, chosen)
-          DispatchQueue.main.async { replyHandler(value, nil) }
+          DispatchQueue.main.async {
+            if name == "closeProject" { self.window.title = "PermitKit" }
+            replyHandler(value, nil)
+          }
         } catch { DispatchQueue.main.async { replyHandler(nil, error.localizedDescription) } }
       }
     } catch { replyHandler(nil, error.localizedDescription) }
+  }
+  private func openMailDraft(_ p: Object, files: [URL]) throws -> String {
+    #if PARKMIT_QA
+      // Exercise the real attachment checks without opening a mail app or Finder.
+      return "attached"
+    #else
+      let recipients = (p["to"] as? String ?? "")
+        .split(whereSeparator: { ",;、，；".contains($0) || $0.isWhitespace }).map(String.init)
+      let subject = p["subject"] as? String ?? ""
+      let body = p["body"] as? String ?? ""
+      let items: [Any] = [body as NSString] + files.map { $0 as NSURL }
+      if let service = NSSharingService(named: .composeEmail), service.canPerform(withItems: items) {
+        service.recipients = recipients
+        service.subject = subject
+        service.perform(withItems: items)
+        return "attached"
+      }
+      var mail = URLComponents()
+      mail.scheme = "mailto"
+      mail.path = recipients.joined(separator: ",")
+      mail.queryItems = [URLQueryItem(name: "subject", value: subject), URLQueryItem(name: "body", value: body)]
+      guard let url = mail.url, NSWorkspace.shared.open(url) else {
+        throw Failure("メールアプリを開けませんでした。件名と本文をコピーしてお使いください。")
+      }
+      NSWorkspace.shared.activateFileViewerSelecting(files)
+      return "draft"
+    #endif
   }
   func work(_ name: String, _ p: Object, _ url: URL?) throws -> Any {
     let w = workspace!
@@ -667,6 +736,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         "dataPath": w.dataset?.root.path ?? "",
       ] as Object
     case "history": return w.histories()
+    case "closeProject":
+      try w.closeProject(p["id"] as? String ?? "")
+      return true
     case "trashInfo":
       return try w.trashInfo(p["id"] as? String ?? "")
     case "trashProject":

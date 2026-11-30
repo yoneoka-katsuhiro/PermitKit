@@ -17,14 +17,20 @@ private final class SidebarEntry: NSObject {
 
 private final class SidebarOutline: NSOutlineView {
   var menuForEntry: ((String) -> NSMenu?)?
+  var openEntry: ((String) -> Void)?
   override func keyDown(with event: NSEvent) {
-    if [36, 49, 76].contains(event.keyCode), selectedRow >= 0,
-      let entry = item(atRow: selectedRow) as? SidebarEntry, entry.key.hasPrefix("recent|"),
-      let menu = menuForEntry?(entry.key)
+    if selectedRow >= 0, let entry = item(atRow: selectedRow) as? SidebarEntry,
+      entry.key.hasPrefix("recent|")
     {
-      let rect = rect(ofRow: selectedRow)
-      menu.popUp(positioning: nil, at: NSPoint(x: rect.minX + 24, y: rect.maxY), in: self)
-      return
+      if [36, 76].contains(event.keyCode) {
+        openEntry?(entry.key)
+        return
+      }
+      if event.keyCode == 49, let menu = menuForEntry?(entry.key) {
+        let rect = rect(ofRow: selectedRow)
+        menu.popUp(positioning: nil, at: NSPoint(x: rect.minX + 24, y: rect.maxY), in: self)
+        return
+      }
     }
     super.keyDown(with: event)
   }
@@ -50,6 +56,7 @@ final class WorkspaceChrome: NSObject, NSOutlineViewDataSource, NSOutlineViewDel
   private let projectTitle = NSTextField(wrappingLabelWithString: "PermitKit")
   private let projectActions = NSButton()
   private var projectID = ""
+  var hasProject: Bool { !projectID.isEmpty }
   private weak var window: NSWindow?
   private let send: (String) -> Void
   private var roots: [SidebarEntry] = []
@@ -76,6 +83,7 @@ final class WorkspaceChrome: NSObject, NSOutlineViewDataSource, NSOutlineViewDel
     outline.indentationPerLevel = 8
     outline.allowsMultipleSelection = false
     outline.menuForEntry = { [weak self] key in self?.menu(for: key) }
+    outline.openEntry = { [weak self] key in self?.send("nav:" + key) }
     outline.delegate = self
     outline.dataSource = self
     outline.target = self
@@ -285,15 +293,15 @@ final class WorkspaceChrome: NSObject, NSOutlineViewDataSource, NSOutlineViewDel
     if key.hasPrefix("recent|") {
       let id = String(key.dropFirst(7))
       actions = [
-        ("開く", "nav:" + key), ("継続調査を複製…", "duplicate|" + id),
+        ("開く", "nav:" + key), ("継続調査として複製…", "duplicate|" + id),
         ("Finderで表示", "revealRecent|" + id), ("削除…", "trash|" + id),
       ]
     } else if key.hasPrefix("site|") {
       let id = String(key.dropFirst(5))
       actions = [
-        ("地図で編集", "nav:" + key), ("地点名を変更…", "siteAction|" + id + "|1"),
-        ("地点を複製", "siteAction|" + id + "|2"), ("座標をコピー", "siteAction|" + id + "|3"),
-        ("地点を削除", "siteAction|" + id + "|4"),
+        ("地図で編集", "nav:" + key), ("地点名を変更…", "siteAction|" + id + "|rename"),
+        ("地点を複製", "siteAction|" + id + "|duplicate"), ("座標をコピー", "siteAction|" + id + "|copy"),
+        ("地点を削除", "siteAction|" + id + "|delete"),
       ]
     } else if key == "home" {
       actions = [("新規プロジェクト…", "new"), ("プロジェクトを開く…", "open")]

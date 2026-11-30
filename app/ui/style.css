@@ -747,3 +747,16 @@ details[open] summary {
   justify-items: start;
   gap: 8px;
 }
+.shortcuts {
+  border-collapse: collapse;
+}
+.shortcuts th,
+.shortcuts td {
+  padding: 2px 12px 2px 0;
+  text-align: left;
+  font-weight: normal;
+}
+.shortcuts th {
+  white-space: nowrap;
+  color: var(--quiet);
+}

@@ -137,7 +137,19 @@ try {
       document.querySelector('#context').textContent.includes('地点を複製'),
     'context actions',
   )
-  hideMenu()
+  const menuButtons = document.querySelectorAll('#context button')
+  menuButtons[0].dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}))
+  assert(document.activeElement === menuButtons[1], 'context menu advances with the arrow keys')
+  menuButtons[1].dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))
+  assert(document.querySelector('#context').hidden, 'Escape dismisses the context menu')
+  await window.parkmitCommand('siteAction|' + site.id + '|copy')
+  assert(!document.querySelector('#dialog').open && document.querySelector('#notice').textContent === 'コピーしました',
+    'sidebar copy uses coordinates without opening another action')
+  await window.parkmitCommand('siteAction|' + site.id + '|duplicate')
+  const duplicateSite = siteNow()
+  assert(duplicateSite.id !== site.id && P.sites.length === 2, 'sidebar duplicates the chosen site')
+  await window.parkmitCommand('siteAction|' + duplicateSite.id + '|delete')
+  assert(P.sites.length === 1 && siteNow().id === site.id, 'sidebar deletes only the chosen site')
   await nextStep(1)
   assert(document.querySelector('#dialog').textContent.includes('3通'), 'count before species')
   closeModal()
@@ -190,16 +202,15 @@ try {
   document.querySelector('#add-all-ferns').click()
   assert(P.species.length === bulkCount, 'duplicate bulk import')
   for (const key of ['name', 'match', 'scope']) {
-    for (const direction of ['ascending', 'descending']) {
-      document
-        .querySelector('[data-species-sort=' + key + ']')
-        .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
-      assert(
-        document.querySelector('[data-species-sort=' + key + ']').getAttribute('aria-sort') ===
-          direction,
-        'sort ' + key,
-      )
-    }
+    const header = document.querySelector('[data-species-sort=' + key + ']')
+    const sortButton = header.querySelector('button')
+    sortButton.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    assert(header.getAttribute('aria-sort') === 'ascending', 'single-click sort ' + key)
+    sortButton.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))
+    sortButton.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }))
+    assert(header.getAttribute('aria-sort') === 'ascending' && header.isConnected, 'double-click sorts once ' + key)
+    sortButton.click()
+    assert(header.getAttribute('aria-sort') === 'descending', 'button activation reverses sort ' + key)
   }
   undo()
   assert(P.species.length === priorCount, 'bulk import is one undo')
@@ -333,6 +344,14 @@ try {
   )
   const mails = document.querySelectorAll('.mailtext')
   await until(() => document.querySelectorAll('.mailtext').length === 2, 'recipients')
+  const firstOffice = first.files[0].office
+  const mailFiles = first.files.filter((f) => f.office === firstOffice).map((f) => f.file)
+  const draft = { projectID: P.id, batch: first.batch, files: mailFiles, to: 'qa@example.invalid', subject: '申請', body: '本文' }
+  assert(await api('composeMail', draft) === 'attached', 'draft can attach the saved files for one office')
+  let missingFileRejected = false
+  try { await api('composeMail', { ...draft, files: ['存在しない資料.docx'] }) }
+  catch { missingFileRejected = true }
+  assert(missingFileRejected, 'draft rejects a missing attachment')
   assert(
     [...document.querySelectorAll('.mailtext')].some(
       (x) => x.value.includes('担当 花子') && x.value.includes('調査 太郎'),
@@ -474,7 +493,22 @@ try {
   assert(P.info.purpose === previousPurpose && P.info.place === previousPlace && P.info.method === previousMethod,
     'accepted descriptions round trip through the saved project')
   assert(!document.querySelector('#page').textContent.includes('カレンダーで範囲選択'), 'concise overview controls')
-  await log('Saved multiline descriptions, IME, consecutive Enter and re-open passed')
+  const savedID = P.id
+  const savedPurpose = P.info.purpose + '（追記）'
+  mark(() => (P.info.purpose = savedPurpose))
+  await window.parkmitCommand('close')
+  assert(!P && route === 'home' && !undoStack.length && !redoStack.length, 'close clears the editor after saving')
+  const search = document.querySelector('.project-search')
+  assert(search && !search.closest('.list-tools').hidden, 'project search visible with recent surveys')
+  search.value = '一致しないプロジェクト名'
+  search.dispatchEvent(new Event('input'))
+  assert(!document.querySelector('.project-table tbody tr'), 'recent project search filters rows')
+  search.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))
+  assert(search.value === '' && document.querySelector('.project-table tbody tr') && !search.closest('.list-tools').hidden,
+    'Escape restores project list and leaves search available')
+  await openProject('recent', {id: savedID})
+  assert(P.info.purpose === savedPurpose, 'close saved the last edit for reopening')
+  await log('Saved multiline descriptions, IME, consecutive Enter, close and re-open passed')
   return 'PASS: offscreen Finder-style workspace, original seven regional forms, recovery, backup, creation, calendar, polygons, classification, selection, CSV, photos, recipients, three Word/Excel/PowerPoint sets, PDF, duplication, undo, reopen'
 } catch (e) {
   await log('FAIL: ' + (e.stack || e))

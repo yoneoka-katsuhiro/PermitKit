@@ -23,7 +23,8 @@ final class Workspace {
   var dataset: ParkData?
   private(set) var projectURL: URL?
   private(set) var manifest: URL?
-  private var recoveringID: String?
+  private var openID: String?
+  private var recovering = false
   private var stamp = ""
   private let defaultProjectParent: URL
   private var preferredProjectParent: URL?
@@ -92,7 +93,7 @@ final class Workspace {
     return defaultProjectParent
   }
   func requireData() throws -> ParkData {
-    guard let data = dataset else { throw Failure("File メニューの「公園データを選ぶ」で資料フォルダを指定してください。") }
+    guard let data = dataset else { throw Failure("「File」→「公園データを選ぶ…」で公園データのフォルダを指定してください。") }
     return data
   }
   func current() throws -> URL {
@@ -236,7 +237,8 @@ final class Workspace {
     projectURL = folder
     manifest = file
     stamp = hash(bytes)
-    recoveringID = recovered ? p["id"] as? String : nil
+    openID = p["id"] as? String
+    recovering = recovered
     // Import the photographs of portable projects into this device's library.
     for key in imageKeys(p) where validImage(key) {
       let local = support.appendingPathComponent("Images/" + key)
@@ -246,6 +248,17 @@ final class Workspace {
       }
     }
     return ["project": p, "folder": folder.path, "recovered": recovered]
+  }
+  func closeProject(_ id: String) throws {
+    guard openID == id else { throw Failure("開いている調査が変わりました。閉じる調査を確認してください。") }
+    clearOpenProject()
+  }
+  private func clearOpenProject() {
+    projectURL = nil
+    manifest = nil
+    openID = nil
+    recovering = false
+    stamp = ""
   }
   private func previousURL(_ file: URL) -> URL {
     file.deletingLastPathComponent().appendingPathComponent(
@@ -402,12 +415,7 @@ final class Workspace {
       throw error
     }
     try? fm.removeItem(at: pending)
-    if closed {
-      projectURL = nil
-      manifest = nil
-      recoveringID = nil
-      stamp = ""
-    }
+    if closed { clearOpenProject() }
     return ["closed": closed, "history": histories()]
   }
   private func recoverTrashHistory() {
@@ -450,21 +458,21 @@ final class Workspace {
     }
     defer { flock(fd, LOCK_UN) }
     let old = try Data(contentsOf: file)
-    let previousID = recoveringID ?? ((try? dict(old))?["id"] as? String)
+    let previousID = recovering ? openID : ((try? dict(old))?["id"] as? String)
     guard hash(old) == stamp, previousID == p["id"] as? String else {
-      throw Failure("この調査は別の場所で変更されています。Fileの「バックアップを書き出す」で編集中の内容を別フォルダに保存できます。")
+      throw Failure("この調査は別の場所で変更されています。「File」→「バックアップを書き出す…」で、編集中の内容を別のフォルダに保存できます。")
     }
     try copyImages(for: p, to: folder)
     let bytes = try jsonData(p)
     if old != bytes {
       let destination =
-        recoveringID != nil
+        recovering
         ? folder.appendingPathComponent("project-damaged-" + UUID().uuidString + ".json")
         : previousURL(file)
       try old.write(to: destination, options: .atomic)
       try bytes.write(to: file, options: .atomic)
       stamp = hash(bytes)
-      recoveringID = nil
+      recovering = false
     }
     try snapshot(p, at: file)
   }
@@ -554,5 +562,20 @@ final class Workspace {
   }
   func outputURL(_ label: String) throws -> URL {
     try current().appendingPathComponent("申請書").appendingPathComponent(try leaf(label))
+  }
+  func mailAttachments(projectID: String, batch: String, names: [String]) throws -> [URL] {
+    guard openID == projectID, !names.isEmpty else { throw Failure("添付する申請書類を選び直してください。") }
+    let project = try current().resolvingSymlinksInPath().standardizedFileURL
+    let directory = try outputURL(batch).resolvingSymlinksInPath().standardizedFileURL
+    let expected = project.appendingPathComponent("申請書").appendingPathComponent(batch)
+    guard directory.path == expected.path else { throw Failure("申請書の保存先を確認してください。") }
+    return try names.map { name in
+      let file = directory.appendingPathComponent(try leaf(name))
+      guard ["docx", "xlsx", "pptx"].contains(file.pathExtension.lowercased()),
+        file.resolvingSymlinksInPath().standardizedFileURL.path == file.path,
+        (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+      else { throw Failure("添付する書類が見つかりません。保存先で「" + name + "」を確認してください。") }
+      return file
+    }
   }
 }

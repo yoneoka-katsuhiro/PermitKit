@@ -456,9 +456,10 @@ function siteOps(s) {
     )
     n.select()
   }
+  // The third element names the action for the sidebar menu (siteAction|<id>|<key>).
   return [
-    ['地図で編集', () => setActive(s)],
-    ['地点名を変更', rename],
+    ['地図で編集', () => setActive(s), 'edit'],
+    ['地点名を変更…', rename, 'rename'],
     [
       '地点を複製',
       () => {
@@ -475,9 +476,10 @@ function siteOps(s) {
         })
         setActive(x)
       },
+      'duplicate',
     ],
-    ['地図をオフライン保存…', () => saveOfflineMap(s, mapView, () => mapView?.fire('parkmit-tiles-saved'))],
-    ['座標をコピー', () => copy(s.points.map((p) => ll(p).join(', ')).join('\n'))],
+    ['地図をオフライン保存…', () => saveOfflineMap(s, mapView, () => mapView?.fire('parkmit-tiles-saved')), 'offline'],
+    ['座標をコピー', () => copy(s.points.map((p) => ll(p).join(', ')).join('\n')), 'copy'],
     [
       '地点を削除',
       () => {
@@ -489,7 +491,9 @@ function siteOps(s) {
         })
         activeSite = P.sites[0]?.id || ''
         render()
+        toast('「' + s.name + '」を削除しました（⌘Zで元に戻せます）')
       },
+      'delete',
     ],
   ]
 }
@@ -729,7 +733,7 @@ function renderMap(c) {
         {
           'data-row': '',
           class: site.id === activeSite ? 'selected' : '',
-          ondblclick: () => siteOps(site)[1][1](),
+          ondblclick: () => siteOps(site).find((op) => op[2] === 'rename')[1](),
         },
         h('td', {}, site.name),
         h('td', {}, cells),

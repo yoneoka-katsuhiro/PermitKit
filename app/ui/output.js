@@ -404,6 +404,7 @@ function mailFor(id, items) {
   return { subject, body, email: r.email }
 }
 function renderMail(c, last) {
+  const projectID = P.id
   const groups = new Map()
   for (const f of last.files) {
     if (!groups.has(f.office)) groups.set(f.office, [])
@@ -420,6 +421,18 @@ function renderMail(c, last) {
         'mail' + id,
       )
     subject.oninput = body.oninput = store
+    const compose = async () => {
+      const result = await api('composeMail', {
+        projectID,
+        batch: last.batch,
+        files: items.map((f) => f.file),
+        to: base.email,
+        subject: subject.value,
+        body: body.value,
+      })
+      if (result === 'draft')
+        toast('Finderで選択した書類をメールの下書きに添付してください。')
+    }
     c.append(
       panel(
         'メール文面 · ' + recipient(id, items[0].kind).name,
@@ -436,8 +449,9 @@ function renderMail(c, last) {
           field('件名', subject),
           field('本文', body),
           row(
-            btn('件名をコピー', () => copy(subject.value), '', 'copy'),
-            btn('本文をコピー', () => copy(body.value), '', 'copy'),
+            btn('メールの下書きを開く', compose, '', 'mail'),
+            btn('件名をコピー', () => copy(subject.value), 'quiet', 'copy'),
+            btn('本文をコピー', () => copy(body.value), 'quiet', 'copy'),
             btn(
               '添付ファイルをFinderで表示',
               () => api('reveal', { batch: last.batch, files: items.map((f) => f.file) }),
