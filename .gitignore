@@ -1,11 +1,18 @@
 # Research data and working documents share this folder with the application.
-# Only the source tree, tests and build scripts belong in the public repository.
+# Include only the app, build files and images used in the README.
 /*
 !/.gitignore
 !/README.md
 !/app/
 !/scripts/
 !/tests/
+!/docs/
+/docs/*
+!/docs/screenshots/
+/docs/screenshots/*
+!/docs/screenshots/map.png
+!/docs/screenshots/species.png
+!/docs/screenshots/output.png
 
 .DS_Store
 ._*
